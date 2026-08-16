@@ -235,3 +235,81 @@ capped, 3,924 refused as infeasible and **0 convergence failures**; and
 3,000 cases, so the change is purely diagnostic.
 
 201 tests pass in 17s; `ruff check .` and `mypy --strict` clean.
+
+## 2026-08-17 — Task 5: MSCI 10/40 and the golden fixture
+
+`src/capstan/msci_10_40.py`, from the MSCI 10/40 Indexes Methodology
+(August 2021), sections 3.2–3.4 and Appendices I–III.
+
+**Standalone, not built on `_engine`.** The three FTSE rules are all the
+same two moves — pin a company at a level, lift the rest pro-rata — and
+`_engine` exists to make them agree on the boundary comparison and the
+factor convention. MSCI is a different shape: it *forces* a chosen set of
+group entities onto ICL and CT, upward as readily as downward (the
+appendix's entity 2 rises from 8.7% to 9.0%), solves the rest by a single
+proportional allocation, corrects the combined cap with two more factors,
+and then does the whole thing again for every pivot combination and keeps
+the best by published quality criteria. There is no convergence loop at
+all. Reusing `pin_and_redistribute` would have meant passing a set that is
+never redistributed to, a "lift" that can be a reduction, and a `pinned`
+set that means the opposite of what it means elsewhere. Shared instead:
+`CapResult`, the error vocabulary, `validate_weight_vector`,
+`validate_cap`, `rank_by_weight`, `summarise_names`, and `EPS`.
+
+**Golden first, and it caught something.** The 21-row Appendix II table
+and all ten published intermediates went in as `tests/test_msci_10_40.py`
+before the module existed (RED: `ModuleNotFoundError`). Implemented from
+the PDF; every column and every scalar matched at the printed precision on
+the first run. The one test that failed was the fixture's own guard: MSCI's
+**Final result** column prints twenty-one cells that sum to **99.9** under
+a total row of **100.0**. That is display rounding in the document, not an
+error — the exact weights sum to 1.0, and rounding them to the figure's one
+decimal place reproduces the published cells exactly, 99.9 included. The
+test now asserts both numbers and says why.
+
+**Seven seeded defects, seven caught.** Strict-vs-loose area comparison,
+allocating the fixing weight to low caps only, dividing the high caps
+factor by the whole area instead of the variable high caps, shifting the
+overweight datum, using one CCL factor instead of two, spreading the
+fixing weight over the fixed entities too, and forcing the cap pivot to CT
+instead of ICL. Each was seeded into the engine and each broke the golden
+test.
+
+**Appendix II is one iteration, not the answer.** The figures' pivots are
+not what MSCI's own search would choose for MSCI's own input: they move
+8.6% of the index where the best of the 65 compliant candidates moves
+7.4%, and 14 candidates beat the published one on turnover. So the engine
+has two entry points — `cap_at_pivots` runs the appendix's calculation for
+one combination and is what the fixture is pinned against, and
+`cap_msci_10_40` runs the search. A test pins the gap so nobody later
+"corrects" the search into reproducing the fixture (DECISIONS.md §14).
+
+**Two independent confirmations that the reading is right.** The engine's
+feasibility bound — the most of the index `n` group entities can hold under
+ICL/CCL/CT — is short of 1.0 until `n` reaches **19**, which is section
+3.4's own floor ("A minimum of 19 group entities ... is required"), and
+falls to **16** with the buffer removed, which is section 3.4's other
+number ("discontinued if the number of group entities drops below 16 as
+mathematically no solution can satisfy the 10% and 40% constraints").
+Neither was fitted; both fell out of the arithmetic.
+
+**Idempotence holds here, and for a reason.** Rule 4.5's output is not a
+fixpoint of rule 4.5 (§12), so this was verified before being asserted.
+It follows from the quality criteria: a compliant vector always admits a
+pivot combination that reproduces it at turnover zero, and turnover is the
+first criterion. Measured over 2,000 vectors of 19–32 group entities:
+**none** refused, **no** postcondition violation, **no** rank crossing, and
+re-capping moved weight on **none** of them (worst drift 6.9e-17). 65% of
+the winners needed the combined-cap correction, so that branch is covered.
+
+**Factors are MSCI's, not FTSE's.** Appendix III defines the factor as the
+assigned weight over the uncapped opening weight, and its renormalisation
+denominator is the sum of the constrained weights, which is 1 — so the
+factor is `final / original` and legitimately exceeds 1 for an entity the
+pivots lift. `invariants.factors_valid` would reject that, so two checks
+were added alongside it: `factors_positive` (what this engine guarantees)
+and `factors_reproduce_weights` (convention-neutral; holds for the FTSE
+engines too). DECISIONS.md §13.
+
+Six new DECISIONS entries, §13–§18. 251 tests pass in 42s;
+`ruff check .` and `mypy --strict` clean.

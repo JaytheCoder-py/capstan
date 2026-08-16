@@ -365,3 +365,212 @@ worked case as an `@example` because the strategy only wanders into that
 region about once in a thousand draws. An idempotence assertion stood here
 until review: it was false, and passed only because the strategy so rarely
 reached the region.
+
+## 13. Capping factor convention for MSCI 10/40
+
+**Ambiguity:** none in MSCI's text, but it contradicts the convention the
+FTSE engines use, so the difference has to be recorded rather than
+smoothed over. `invariants.factors_valid` asserts `c ∈ (0, 1]`, which is
+the FTSE reading — a capping factor scales a constituent's mass *down*.
+That is false here.
+
+**Choice:** MSCI capping factors are `final / original`, may exceed 1, and
+are checked with `invariants.factors_positive`, not `factors_valid`.
+
+**Reasoning:** the MSCI procedure does not cap companies down; it *forces*
+chosen group entities onto ICL or CT from whichever side they start, and
+the appendix's own worked example lifts entity 2 from 8.7% to 9.0%. A
+factor above 1 is therefore the published outcome, not invented weight.
+Appendix III gives the formula directly — `Factor(s,r) = AW(GE, r) / Σ uw`,
+"the assigned weight (fixed) to the Group Entity ... over the uncapped
+opening weight" — and its renormalisation `cw = uw × Factor / Σ(uw ×
+Factor)` has a denominator of `Σ final = 1`, so no renormalisation pulls
+the factor back under 1 the way it does for FTSE's E.13.
+
+What still holds, and is what the property suite asserts instead: every
+factor is positive and finite, and the factors reproduce the capped
+weights under Appendix III's renormalisation. `invariants.factors_positive`
+and `invariants.factors_reproduce_weights` were added for this; the second
+is convention-neutral and holds for the FTSE engines too.
+
+**Citation:** MSCI 10/40 Indexes Methodology (August 2021), Appendix III;
+FTSE Russell Capping Methodology guide v5.2, Appendix B (E.13).
+
+**Pinning tests:**
+`tests/test_msci_10_40.py::test_factors_are_final_over_original_and_may_exceed_one`
+— asserts entity 2's factor is `0.09/0.087 > 1`, which `factors_valid`
+would reject.
+`tests/test_msci_10_40.py::test_factors_reproduce_the_capped_weights` and
+`tests/test_msci_10_40_properties.py::test_capped_weights_satisfy_every_postcondition`
+pin the guarantee that replaces it.
+
+## 14. Appendix II's worked example is an iteration, not the answer
+
+**Ambiguity:** MSCI publishes one fully worked 21-entity example and never
+says whether the pivots it uses are the ones its own algorithm would
+choose for that input. The appendix is titled "Calculations description
+for **each iteration**", and section 3.2.4 has every candidate "compared
+to the preceding best iteration".
+
+**Choice:** treat the figures as *one iteration* — the calculation for a
+given pivot combination — and expose that calculation as `cap_at_pivots`.
+The golden fixture is pinned through it. `cap_msci_10_40` runs the search
+of section 3.2 and is free to return a different, better solution.
+
+**Reasoning:** it is not the winner, and pretending otherwise would mean
+breaking the search to fit the fixture. Fixing three group entities at ICL
+with a shorter CT run moves **7.4%** of the index against the figures'
+**8.6%**, on the appendix's own input; the search finds 65 compliant
+candidates for that vector and 14 of them beat the published one on
+turnover. Keeping the two entry points separate is what lets the fixture
+be asserted to the last published decimal *and* the search be judged on
+Appendix I's quality criteria.
+
+**Citation:** MSCI 10/40 methodology, Appendix II title and figures 2–5;
+sections 3.2 and 3.2.4.
+
+**Pinning test:**
+`tests/test_msci_10_40.py::test_the_search_beats_the_worked_example_on_its_own_input`
+— asserts the published iteration's turnover is 0.086, the winner's is
+0.074, and names the winner's pivots. It fails if anyone rewires the
+search to reproduce the fixture.
+
+## 15. Combining MSCI's three quality criteria
+
+**Ambiguity:** Appendix I: "The best discrete solution will be based on
+three quality criteria: lowest turnover, lowest maximum increase factor
+and minimum distance from the Parent Index", and gives a formula for each.
+It never says how a candidate that wins on one and loses on another is
+ranked, nor how ties are broken.
+
+**Choice:** lexicographic, in the order the appendix lists them —
+turnover, then maximum relative increase, then distance — with the first
+candidate found winning an exact three-way tie, which makes the result
+deterministic given Appendix I's stated search order (cap pivot, then high
+pivot, then low pivot).
+
+**Reasoning:** the appendix lists the criteria in an order and calls the
+first one "lowest turnover", matching section 2.2, which makes minimising
+turnover a *guiding principle* of the methodology while tracking error
+(criterion 3) is section 2.3's. Lexicographic ordering is the only
+combination that needs no weights the document does not supply. The later
+criteria are not decoration: turnover ties are common — the appendix's own
+input has several candidates at 0.074 — so the maximum-increase criterion
+is what actually picks the winner there.
+
+**Citation:** MSCI 10/40 methodology, Appendix I "Quality Criteria";
+sections 2.2 and 2.3.
+
+**Pinning tests:**
+`tests/test_msci_10_40.py::test_the_search_beats_the_worked_example_on_its_own_input`
+— the winner it names, `cap 3, high 5, low 11`, ties five other candidates
+on turnover 0.074 and is separated from them only by the second criterion,
+on which it scores 0.064 against their 0.071 to 0.154.
+`tests/test_msci_10_40_properties.py::test_the_search_terminates_inside_the_published_enumeration`
+asserts the tie-break is deterministic across runs.
+
+## 16. "brings a group entity to the CT or ICL value"
+
+**Ambiguity:** Appendix II abandons an iteration when the proportional
+allocation "brings a group entity to the CT or ICL value". Read as a test
+on the *allocated* weight, it also fires for an entity that was already
+resting on a limit and was not moved at all — the allocation factor being
+1. Read as a test on the *movement*, it does not.
+
+**Choice:** the literal reading — the check is on the allocated weight of
+every variable cap, whether or not the factor moved it.
+
+**Reasoning:** the appendix says why the rule exists, and the reason
+applies either way: "Bringing a group entity to the same value as a pivot
+(CT or ICL) will be equivalent to exploring another pivot combination.
+This is performed in any event because the process iterates through all
+possible pivot positions." It is a de-duplication device, and nothing is
+lost by it. If variable entity *j* is allocated exactly CT, the
+combination that puts *j* in the CT block instead yields the *identical*
+vector: with `f = 1 + F/V`, `orig_j × f = CT` gives `orig_j − CT =
+−orig_j·F/V`, so the other combination's factor is `1 + (F + orig_j −
+CT)/(V − orig_j) = 1 + F(V − orig_j)/(V(V − orig_j)) = f`. The block
+version is reachable, because entities allocated exactly CT are adjacent
+in rank to a block already at CT, and it does not abandon on *j* because
+*j* is no longer variable.
+
+The consequence is visible and would look like a bug without this entry: a
+*compliant* index containing a name that rests on ICL or CT is not solved
+by the do-nothing combination at all. It still comes back untouched — a
+different combination reproduces it exactly, at zero turnover.
+
+**Citation:** MSCI 10/40 methodology, Appendix II, "Fixing weight set and
+allocation" (final paragraph) and the paragraph following it.
+
+**Pinning tests:**
+`tests/test_msci_10_40.py::test_the_do_nothing_combination_is_abandoned_by_a_name_on_a_limit`
+— two compliant vectors, one with a name on ICL and one with a name on CT;
+`cap_at_pivots` refuses the do-nothing combination for both, and the
+combination that fixes the resting name returns them at zero turnover.
+`::test_an_already_compliant_index_comes_back_untouched` asserts the
+outcome the reading has to preserve, over all three vectors.
+
+## 17. Appendix I rule 6, "the sum of weights between low and high pivots"
+
+**Ambiguity:** rule 6 bounds the iteration: "The sum of weights between low
+and high pivots cannot exceed (group entity's sum)-(cap pivot position *
+ICL)". Which weights — the entities' original weights, or the CT they are
+being forced to?
+
+**Choice:** the forced weights, so the rule reads `(low − high + 1) × CT +
+cap × ICL ≤ 1`.
+
+**Reasoning:** the rule is a feasibility bound on the enumeration, and only
+the forced reading is one: what has to fit inside the index alongside the
+cap block is what the CT block will *weigh after fixing*, which is CT
+apiece. Under the original-weight reading the bound would let through
+combinations whose fixed weights already exceed the index, which the
+fixing step then hands a large negative allocation — candidates that are
+rejected a few lines later anyway. Both readings are prunes and neither
+can admit a non-compliant result, so the choice costs nothing but search
+time; the forced reading is the one that makes the rule do its job.
+
+**Citation:** MSCI 10/40 methodology, Appendix I, "Iteration" rule 6.
+
+**Pinning test:**
+`tests/test_msci_10_40_properties.py::test_the_search_terminates_inside_the_published_enumeration`
+— derives the enumeration bound from rules 4 and 6 independently of the
+engine and asserts the search stays inside it.
+
+## 18. MSCI 10/40 *is* idempotent, and why that is not luck
+
+**Ambiguity:** none — this entry records a property that was *verified*
+rather than assumed, because the analogous assumption was false for rule
+4.5 (section 12) and passed for a long time only because the strategy
+rarely reached the region that breaks it.
+
+**The property:** capping an index under this engine and capping the
+result again returns the same weights, with every capping factor at 1.
+
+**Why it holds:** the procedure minimises turnover first (section 15), and
+a compliant vector always admits a candidate of turnover zero. Given a
+compliant `w`: the names sitting exactly on ICL are the heaviest in `w`
+and there are at most `CCL/ICL` of them (any more would breach the
+combined cap on their own), so they are exactly the top of the ranking and
+form a legal cap block; the names sitting exactly on CT are equal, so they
+occupy a contiguous run of ranks and form a legal CT block, and it starts
+below the cap block because ICL > CT. That combination has a fixing weight
+of zero, an allocation factor of 1, no variable cap resting on a limit
+(they are all in the blocks — see section 16), an area weight already
+inside CCL, and no rank crossing. It reproduces `w`, at turnover 0, which
+nothing can beat.
+
+**Measured (2026-08-17):** 2,000 vectors of 19–32 group entities, drawn
+from the property suite's strategy: re-capping moved weight on **none** of
+them, worst drift 6.9e-17 of index weight — float dust, not a spin.
+
+**Citation:** MSCI 10/40 methodology, Appendix I "Quality Criteria"
+(turnover first) and Appendix II's abandonment rule; contrast with
+DECISIONS.md section 12 for rule 4.5.
+
+**Pinning tests:**
+`tests/test_msci_10_40.py::test_capping_is_idempotent` — the appendix's own
+input, capped twice.
+`tests/test_msci_10_40_properties.py::test_capping_is_idempotent` — the
+assertion over generated vectors that section 12 had to withdraw for rule
+4.5, and that this engine can carry.

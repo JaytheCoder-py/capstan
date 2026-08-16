@@ -89,6 +89,69 @@ def factors_valid(factors: Mapping[str, float]) -> list[str]:
     ]
 
 
+def factors_positive(factors: Mapping[str, float]) -> list[str]:
+    """Return violations for every capping factor that is not positive and finite.
+
+    The weaker sibling of ``factors_valid``, for schemes whose factors are
+    not bounded above by 1.  MSCI's 10/40 procedure forces chosen group
+    entities *onto* its limits rather than capping them down, so a factor
+    above 1 is the published outcome and not an invention of weight — the
+    worked example lifts its second group entity from 8.7% to 9.0%.  Its
+    factor is ``AW / uw``, "the assigned weight (fixed) to the Group Entity
+    ... over the uncapped opening weight" (MSCI 10/40 Indexes Methodology,
+    August 2021, Appendix III), and the renormalisation that would pull it
+    back under 1 is absent because that appendix's denominator is the sum
+    of the constrained weights, which is 1.
+
+    What still holds is that no constituent is deleted or reversed in sign,
+    which is what this checks.  ``NaN`` fails the comparison and so is
+    reported.  See DECISIONS.md section 13.
+    """
+    return [
+        f"{name} capping factor {factor!r} is not a positive finite number"
+        for name, factor in factors.items()
+        if not factor > 0.0 or math.isinf(factor)
+    ]
+
+
+def factors_reproduce_weights(
+    masses: Mapping[str, float],
+    factors: Mapping[str, float],
+    weights: Mapping[str, float],
+    tol: float,
+) -> list[str]:
+    """Return violations if the factors do not rebuild the capped weights.
+
+    The definition every published capping factor shares, whichever
+    convention fixes its scale: ``final_i = c_i * m_i / sum_j(c_j * m_j)``.
+    FTSE Russell states it in Appendix B of the Capping Methodology guide
+    (E.13) and MSCI in Appendix III of the 10/40 methodology, as
+    ``cw = uw * Factor / sum(uw * Factor)``.
+
+    This is the check that makes a factor vector *usable*: it is the factor,
+    not the weight, that a rebalancing carries forward, so a factor set that
+    does not reproduce the weights it came from is wrong however plausible
+    each number looks on its own.
+    """
+    missing = [name for name in masses if name not in factors or name not in weights]
+    if missing:
+        return [f"no factor or capped weight for {summarise_names(sorted(missing))}"]
+
+    capped = {name: factors[name] * mass for name, mass in masses.items()}
+    total = sum(capped.values())
+    if total <= 0.0:
+        return [f"the capped masses total {total!r}, which cannot be renormalised"]
+
+    return [
+        (
+            f"{name} rebuilds to {mass / total!r} from its factor, but its "
+            f"capped weight is {weights[name]!r}, a gap of more than {tol!r}"
+        )
+        for name, mass in capped.items()
+        if abs(mass / total - weights[name]) > tol
+    ]
+
+
 def proportions_preserved(
     before: Mapping[str, float],
     after: Mapping[str, float],

@@ -11,6 +11,8 @@ import math
 
 from capstan.invariants import (
     aggregate_within,
+    factors_positive,
+    factors_reproduce_weights,
     factors_valid,
     proportions_preserved,
     respects_cap,
@@ -68,6 +70,67 @@ def test_factors_valid_reports_factors_outside_the_unit_interval() -> None:
 
 def test_factors_valid_reports_a_nan_factor() -> None:
     assert factors_valid({"A": math.nan}) != []
+
+
+def test_factors_positive_accepts_a_factor_above_one() -> None:
+    # MSCI's 10/40 procedure forces group entities onto its limits from
+    # either side, so a factor above 1 is published behaviour there and
+    # ``factors_valid`` is the wrong check (DECISIONS.md section 13).
+    assert factors_positive({"UP": 1.0345, "FLAT": 1.0, "DOWN": 0.75}) == []
+
+
+def test_factors_positive_reports_a_deleted_or_reversed_constituent() -> None:
+    violations = factors_positive({"ZERO": 0.0, "NEG": -0.1, "OK": 2.0})
+
+    assert len(violations) == 2
+    assert not any("OK" in message for message in violations)
+
+
+def test_factors_positive_reports_nan_and_infinity() -> None:
+    assert len(factors_positive({"N": math.nan, "I": math.inf})) == 2
+
+
+def test_factors_reproduce_weights_accepts_a_consistent_factor_set() -> None:
+    # A capped at half its mass; the other two keep theirs and absorb the
+    # difference through the shared denominator.
+    masses = {"A": 0.5, "B": 0.3, "C": 0.2}
+    factors = {"A": 0.5, "B": 1.0, "C": 1.0}
+    total = 0.25 + 0.3 + 0.2
+    weights = {"A": 0.25 / total, "B": 0.3 / total, "C": 0.2 / total}
+
+    assert factors_reproduce_weights(masses, factors, weights, tol=1e-12) == []
+
+
+def test_factors_reproduce_weights_accepts_msci_style_factors_over_one() -> None:
+    # final/original with the weights already summing to 1: the appendix III
+    # denominator is 1, so every factor rebuilds its own weight exactly.
+    masses = {"A": 0.5, "B": 0.3, "C": 0.2}
+    weights = {"A": 0.4, "B": 0.35, "C": 0.25}
+    factors = {name: weights[name] / mass for name, mass in masses.items()}
+
+    assert factors["B"] > 1.0
+    assert factors_reproduce_weights(masses, factors, weights, tol=1e-12) == []
+
+
+def test_factors_reproduce_weights_reports_a_factor_that_rebuilds_the_wrong_weight(
+) -> None:
+    masses = {"A": 0.5, "B": 0.3, "C": 0.2}
+    factors = {"A": 0.5, "B": 1.0, "C": 1.0}
+
+    violations = factors_reproduce_weights(
+        masses, factors, {"A": 0.5, "B": 0.3, "C": 0.2}, tol=1e-12
+    )
+
+    assert len(violations) == 3
+
+
+def test_factors_reproduce_weights_reports_a_missing_name() -> None:
+    violations = factors_reproduce_weights(
+        {"A": 0.5, "B": 0.5}, {"A": 1.0}, {"A": 0.5, "B": 0.5}, tol=1e-12
+    )
+
+    assert len(violations) == 1
+    assert "B" in violations[0]
 
 
 def test_aggregate_within_accepts_a_group_that_stays_under_the_limit() -> None:
