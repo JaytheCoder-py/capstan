@@ -8,7 +8,7 @@ offline tests.  The thin network wrappers live in ``fetch_docs.py`` and
 import hashlib
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -44,6 +44,15 @@ class FetchError(Exception):
 
 class NotAPdfError(FetchError):
     """A response that should have been a PDF was not one."""
+
+
+class ManifestFormatError(FetchError, ValueError):
+    """Existing manifest text is not a manifest this tool wrote.
+
+    A ``ValueError`` as well, because it reports bad *data* rather than a
+    programming error, and callers reading a manifest off disk treat it as one
+    more unusable-input case.
+    """
 
 
 def filename_for_url(url: str) -> str:
@@ -195,6 +204,82 @@ def manifest_json(entries: Sequence[ManifestEntry]) -> str:
     """Render manifest entries as the text of ``corpus/manifest.json``."""
     document = {"documents": [entry.to_dict() for entry in entries]}
     return json.dumps(document, indent=2) + "\n"
+
+
+#: The corpus filenames, in the order the documents are listed above.  Used as
+#: the canonical ordering for a merged manifest.
+CORPUS_FILENAMES: Final[tuple[str, ...]] = tuple(
+    filename_for_url(url) for url in DOCUMENT_URLS
+)
+
+
+def parse_manifest_entries(text: str) -> list[ManifestEntry]:
+    """Read manifest text back into entries.
+
+    Raises:
+        ValueError: the text is not a manifest this tool wrote.
+    """
+    try:
+        payload = json.loads(text)
+    except json.JSONDecodeError as error:
+        raise ManifestFormatError(f"manifest is not valid JSON: {error}") from error
+
+    if not isinstance(payload, dict) or not isinstance(payload.get("documents"), list):
+        raise ManifestFormatError(
+            "manifest must be an object with a 'documents' list"
+        )
+
+    entries: list[ManifestEntry] = []
+    for item in payload["documents"]:
+        if not isinstance(item, dict):
+            raise ManifestFormatError(
+                f"manifest document must be an object, got {item!r}"
+            )
+        try:
+            version = item["version"]
+            entries.append(
+                ManifestEntry(
+                    url=str(item["url"]),
+                    filename=str(item["filename"]),
+                    sha256=str(item["sha256"]),
+                    size_bytes=int(item["bytes"]),
+                    version=None if version is None else str(version),
+                    fetched_at=str(item["fetched_at"]),
+                )
+            )
+        except (KeyError, TypeError, ValueError) as error:
+            raise ManifestFormatError(
+                f"manifest document is malformed: {error}"
+            ) from error
+    return entries
+
+
+def merge_manifest_entries(
+    previous: Sequence[ManifestEntry],
+    current: Sequence[ManifestEntry],
+    on_disk: Collection[str],
+    order: Sequence[str] = CORPUS_FILENAMES,
+) -> list[ManifestEntry]:
+    """Describe every document on disk, preferring this run's entries.
+
+    A run that fetches only some documents must not publish a manifest that
+    describes only those: the rest are still sitting in the corpus directory.
+    So entries carry over from the previous manifest for any file still on
+    disk, this run's entries win where both exist, and entries whose file has
+    gone are dropped.  Ordering follows ``order`` (the corpus order), with any
+    filename not in it appended alphabetically.
+    """
+    by_filename = {entry.filename: entry for entry in previous}
+    by_filename.update({entry.filename: entry for entry in current})
+    kept = {
+        filename: entry
+        for filename, entry in by_filename.items()
+        if filename in on_disk
+    }
+
+    ordered = [kept[filename] for filename in order if filename in kept]
+    extras = sorted(set(kept) - set(order))
+    return ordered + [kept[filename] for filename in extras]
 
 
 #: iShares funds used for reconciliation, mapped to their portfolio ids.

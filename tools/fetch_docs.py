@@ -24,6 +24,8 @@ from fetch_lib import (
     extract_version_string,
     filename_for_url,
     manifest_json,
+    merge_manifest_entries,
+    parse_manifest_entries,
     validate_pdf_bytes,
 )
 from pypdf import PdfReader
@@ -52,6 +54,24 @@ def page_one_text(path: Path) -> str:
     return reader.pages[0].extract_text() or ""
 
 
+def read_version(path: Path) -> str | None:
+    """Extract the version string from a saved PDF, or ``None`` if unreadable.
+
+    ``version`` is nullable by design, so a damaged, encrypted or otherwise
+    unparseable page 1 records ``null`` instead of aborting the run — pypdf
+    raises a wide family of exceptions that are not all ``OSError``.
+    """
+    try:
+        return extract_version_string(page_one_text(path))
+    except Exception as error:  # noqa: BLE001 - any pypdf failure is non-fatal
+        print(
+            f"WARN {path.name}: page 1 unreadable ({error}); version recorded "
+            f"as null",
+            file=sys.stderr,
+        )
+        return None
+
+
 def fetch_document(url: str, out_dir: Path, timeout: int) -> ManifestEntry:
     """Download one document, validate it, save it, and describe it."""
     data = download(url, timeout)
@@ -60,8 +80,18 @@ def fetch_document(url: str, out_dir: Path, timeout: int) -> ManifestEntry:
     path = out_dir / filename_for_url(url)
     path.write_bytes(data)
 
-    version = extract_version_string(page_one_text(path))
-    return build_manifest_entry(url, data, version=version)
+    return build_manifest_entry(url, data, version=read_version(path))
+
+
+def read_previous_manifest(path: Path) -> list[ManifestEntry]:
+    """Read the manifest already in the corpus directory, if there is a usable one."""
+    if not path.exists():
+        return []
+    try:
+        return parse_manifest_entries(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        print(f"WARN {path}: existing manifest ignored ({error})", file=sys.stderr)
+        return []
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -72,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir: Path = args.out_dir
     out_dir.mkdir(parents=True, exist_ok=True)
+    manifest_path = out_dir / MANIFEST_NAME
+    previous = read_previous_manifest(manifest_path)
 
     entries: list[ManifestEntry] = []
     failures: list[str] = []
@@ -85,15 +117,34 @@ def main(argv: list[str] | None = None) -> int:
         entries.append(entry)
         print(f"OK   {entry.filename}  {entry.size_bytes:,} bytes  {entry.version}")
 
-    if not entries:
-        # Everything failed — leave any existing manifest describing the
-        # corpus already on disk rather than replacing it with an empty one.
-        print("no documents fetched; manifest left unchanged", file=sys.stderr)
+    # The manifest describes the corpus directory, not just this run: entries
+    # for documents downloaded earlier are carried over so a partial run never
+    # publishes a manifest that under-reports what is on disk, and a wholly
+    # failed run leaves the previous entries intact.
+    on_disk = {path.name for path in out_dir.glob("*.pdf")}
+    merged = merge_manifest_entries(previous, entries, on_disk)
+
+    if not merged:
+        print(
+            "nothing fetched and no previous manifest to keep; "
+            f"{manifest_path} left unchanged",
+            file=sys.stderr,
+        )
         return 1
 
-    manifest_path = out_dir / MANIFEST_NAME
-    manifest_path.write_text(manifest_json(entries), encoding="utf-8")
-    print(f"\n{len(entries)}/{len(DOCUMENT_URLS)} documents -> {manifest_path}")
+    manifest_path.write_text(manifest_json(merged), encoding="utf-8")
+    print(
+        f"\n{len(entries)}/{len(DOCUMENT_URLS)} fetched; "
+        f"{len(merged)} document(s) described -> {manifest_path}"
+    )
+
+    unrecorded = sorted(on_disk - {item.filename for item in merged})
+    if unrecorded:
+        print(
+            f"WARN {len(unrecorded)} PDF(s) in {out_dir} are not in the "
+            f"manifest: {', '.join(unrecorded)}",
+            file=sys.stderr,
+        )
 
     if failures:
         print(f"{len(failures)} document(s) failed", file=sys.stderr)

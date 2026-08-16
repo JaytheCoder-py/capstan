@@ -35,6 +35,13 @@ _NULL_CELLS: Final = frozenset({"", "-", "--", "n/a", "na"})
 #: Header cells identifying the real (non-preamble) header row.
 _HEADER_PREFIX: Final = ("Ticker", "Name")
 
+#: Columns the parser's own logic depends on: ``Ticker``/``Asset Class`` decide
+#: whether a row is a holding, and ``Weight (%)`` carries the only number the
+#: capping engine consumes.  Missing any of these is a format break, not an
+#: empty export — see ``_validate_header``.  Every other column is optional and
+#: reads as ``None``/``""`` when absent.
+_REQUIRED_COLUMNS: Final = ("Ticker", "Name", "Asset Class", "Weight (%)")
+
 #: ``Asset Class`` value marking a row as an index constituent.
 EQUITY_ASSET_CLASS: Final = "Equity"
 
@@ -108,6 +115,23 @@ def _find_header_index(rows: Sequence[Sequence[str]]) -> int:
     )
 
 
+def _validate_header(header: Sequence[str]) -> None:
+    """Raise unless the located header carries every column the parser needs.
+
+    Without this check a renamed or dropped column is misdiagnosed: a missing
+    ``Asset Class`` makes every row fail the holding test and surfaces as
+    ``EmptyHoldingsError`` ("your as-of date is too recent"), and a missing
+    ``Weight (%)`` is worse still — silent, with every weight reading 0.0.
+    """
+    present = set(header)
+    missing = [name for name in _REQUIRED_COLUMNS if name not in present]
+    if missing:
+        raise HoldingsFormatError(
+            "holdings header is missing required column(s): "
+            f"{', '.join(missing)}; found {', '.join(header)}"
+        )
+
+
 def _row_to_mapping(header: Sequence[str], row: Sequence[str]) -> dict[str, str]:
     """Zip a data row onto the header names, padding short rows with ``''``."""
     return {
@@ -129,12 +153,15 @@ def parse_holdings(text: str) -> list[Holding]:
     """Parse holdings-export text into records, in published order.
 
     Raises:
-        HoldingsFormatError: no ``Ticker,Name`` header row is present.
-        EmptyHoldingsError: the header is present but no holdings follow it.
+        HoldingsFormatError: no ``Ticker,Name`` header row is present, or the
+            header is missing a column the parser depends on.
+        EmptyHoldingsError: a complete header is present but no holdings
+            follow it.
     """
     rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
     header_index = _find_header_index(rows)
     header = [cell.strip() for cell in rows[header_index]]
+    _validate_header(header)
 
     holdings: list[Holding] = []
     for row in rows[header_index + 1 :]:

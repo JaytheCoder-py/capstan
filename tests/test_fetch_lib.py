@@ -12,10 +12,14 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fetch_lib import (
+    CORPUS_FILENAMES,
     DOCUMENT_URLS,
     FIXTURE_DATES,
     FUNDS,
     LSEG_NOT_FOUND_BYTES,
+    FetchError,
+    ManifestEntry,
+    ManifestFormatError,
     NotAPdfError,
     build_manifest_entry,
     extract_version_string,
@@ -23,6 +27,8 @@ from fetch_lib import (
     holdings_filename,
     holdings_url,
     manifest_json,
+    merge_manifest_entries,
+    parse_manifest_entries,
     sha256_hex,
     validate_pdf_bytes,
 )
@@ -211,6 +217,106 @@ def test_manifest_json_is_a_readable_document_list() -> None:
     assert [doc["filename"] for doc in payload["documents"]] == ["a.pdf", "b.pdf"]
     assert payload["documents"][1]["version"] is None
     assert payload["documents"][1]["bytes"] == len(PDF_HEAD) + 4
+
+
+def make_entry(
+    filename: str, version: str | None = None, data: bytes = PDF_HEAD
+) -> ManifestEntry:
+    return build_manifest_entry(
+        f"https://example.com/docs/{filename}",
+        data,
+        version=version,
+        fetched_at=FETCHED_AT,
+    )
+
+
+def test_manifest_entries_round_trip_through_json() -> None:
+    entries = [make_entry("a.pdf", "v1.0, June 2026"), make_entry("b.pdf", None)]
+
+    assert parse_manifest_entries(manifest_json(entries)) == entries
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "not json at all",
+        '{"documents": {}}',
+        '{"documents": [[]]}',
+        '{"documents": [{"url": "https://example.com/a.pdf"}]}',
+        "[]",
+    ],
+)
+def test_parse_manifest_entries_rejects_a_malformed_manifest(text: str) -> None:
+    with pytest.raises(ManifestFormatError, match="manifest"):
+        parse_manifest_entries(text)
+
+
+def test_manifest_format_error_is_both_a_fetch_error_and_a_value_error() -> None:
+    # fetch_docs.py falls back to "no previous manifest" by catching
+    # ValueError; the FetchError base keeps it in the tools' own family.
+    assert issubclass(ManifestFormatError, FetchError)
+    assert issubclass(ManifestFormatError, ValueError)
+
+
+def test_merge_keeps_previous_entries_for_documents_still_on_disk() -> None:
+    previous = [make_entry("a.pdf"), make_entry("b.pdf"), make_entry("c.pdf")]
+    current = [make_entry("b.pdf", "v2.0")]
+
+    merged = merge_manifest_entries(
+        previous, current, on_disk={"a.pdf", "b.pdf", "c.pdf"}
+    )
+
+    assert [item.filename for item in merged] == ["a.pdf", "b.pdf", "c.pdf"]
+    assert {item.filename: item.version for item in merged}["b.pdf"] == "v2.0"
+
+
+def test_merge_prefers_this_runs_entry_over_the_previous_manifest() -> None:
+    previous = [make_entry("a.pdf", "v1.0", data=b"%PDF-old")]
+    current = [make_entry("a.pdf", "v2.0", data=b"%PDF-new-and-longer")]
+
+    merged = merge_manifest_entries(previous, current, on_disk={"a.pdf"})
+
+    assert merged == list(current)
+
+
+def test_merge_drops_entries_whose_file_is_no_longer_on_disk() -> None:
+    previous = [make_entry("a.pdf"), make_entry("gone.pdf")]
+
+    merged = merge_manifest_entries(previous, [], on_disk={"a.pdf"})
+
+    assert [item.filename for item in merged] == ["a.pdf"]
+
+
+def test_merge_of_a_wholly_failed_run_preserves_the_previous_manifest() -> None:
+    previous = [make_entry("a.pdf"), make_entry("b.pdf")]
+
+    merged = merge_manifest_entries(previous, [], on_disk={"a.pdf", "b.pdf"})
+
+    assert merged == previous
+
+
+def test_merge_orders_by_the_corpus_order_then_appends_extras_sorted() -> None:
+    previous = [make_entry("z-extra.pdf"), make_entry("a-extra.pdf")]
+    current = [make_entry("second.pdf"), make_entry("first.pdf")]
+
+    merged = merge_manifest_entries(
+        previous,
+        current,
+        on_disk={"first.pdf", "second.pdf", "z-extra.pdf", "a-extra.pdf"},
+        order=("first.pdf", "second.pdf"),
+    )
+
+    assert [item.filename for item in merged] == [
+        "first.pdf",
+        "second.pdf",
+        "a-extra.pdf",
+        "z-extra.pdf",
+    ]
+
+
+def test_corpus_filenames_cover_every_document_url() -> None:
+    assert len(CORPUS_FILENAMES) == len(DOCUMENT_URLS)
+    assert CORPUS_FILENAMES[0] == "russell-us-indexes-construction-and-methodology.pdf"
 
 
 def test_funds_and_fixture_dates_are_the_documented_ones() -> None:

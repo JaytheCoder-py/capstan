@@ -114,6 +114,49 @@ def test_missing_header_row_raises_format_error() -> None:
         parse_holdings("Fund Holdings as of,\"Dec 22, 2025\"\nno,header,here\n")
 
 
+def test_header_without_asset_class_is_a_format_error_not_an_empty_export() -> None:
+    # Every row would fail the "is this a holding?" test, leaving no rows — the
+    # symptom of a too-recent asOfDate.  A renamed column must not be reported
+    # as "ask for an earlier date".
+    renamed = REZ_STYLE_CSV.replace("Asset Class", "AssetClass")
+
+    with pytest.raises(HoldingsFormatError) as excinfo:
+        parse_holdings(renamed)
+
+    assert "Asset Class" in str(excinfo.value)
+    assert not isinstance(excinfo.value, EmptyHoldingsError)
+
+
+def test_header_without_the_weight_column_is_a_format_error() -> None:
+    # The dangerous one: without this check every weight silently reads 0.0
+    # and the export looks perfectly valid.
+    renamed = REZ_STYLE_CSV.replace("Weight (%)", "Weight Percent")
+
+    with pytest.raises(HoldingsFormatError, match=r"Weight \(%\)"):
+        parse_holdings(renamed)
+
+
+def test_every_missing_required_column_is_named() -> None:
+    renamed = REZ_STYLE_CSV.replace("Asset Class", "AssetClass").replace(
+        "Weight (%)", "Weight Percent"
+    )
+
+    with pytest.raises(HoldingsFormatError) as excinfo:
+        parse_holdings(renamed)
+
+    message = str(excinfo.value)
+    assert "Asset Class" in message
+    assert "Weight (%)" in message
+
+
+def test_a_complete_header_with_no_rows_still_raises_empty_holdings_error() -> None:
+    # The distinct signal must keep firing for the case it actually means.
+    header_only = "\n".join(REZ_STYLE_CSV.splitlines()[:8]) + "\n"
+
+    with pytest.raises(EmptyHoldingsError, match="asOfDate"):
+        parse_holdings(header_only)
+
+
 # What iShares serves when the requested asOfDate is more recent than the
 # latest published file: the header, and nothing under it.
 HEADER_ONLY_CSV = """\
