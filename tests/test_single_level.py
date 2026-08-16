@@ -240,6 +240,22 @@ def test_trace_is_empty_when_nothing_is_capped() -> None:
     assert cap_single_level(CASE_D_INPUT, CASE_D_CAP).trace == []
 
 
+def test_trace_line_stays_readable_when_a_whole_index_is_capped() -> None:
+    # A review round can cap hundreds of companies at once, and naming every
+    # one produces a trace line thousands of characters long -- unreadable in
+    # a log and useless as the basis of a constituent-level explanation.
+    #   30 names at 0.03 all breach a 0.026 cap, freeing 0.12 onto the ten
+    #   names at 0.01, which is a lift of 0.22 / 0.10 = 2.2 to 0.022 each.
+    weights = {f"BIG{index:02d}": 0.03 for index in range(30)}
+    weights.update({f"SML{index:02d}": 0.01 for index in range(10)})
+
+    trace = cap_single_level(weights, 0.026).trace
+
+    assert len(trace) == 1
+    assert len(trace[0]) < 300
+    assert "30" in trace[0]
+
+
 def test_overshoot_smaller_than_eps_is_not_a_breach() -> None:
     # DECISIONS.md §3: the rule's "greater than y%" needs a numeric
     # tolerance, or float noise a thousand times smaller than a basis point

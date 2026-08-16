@@ -17,6 +17,8 @@ one comparing a single division.
 import math
 from collections.abc import Iterable, Mapping
 
+from capstan._text import summarise_names
+
 
 def sums_to_one(weights: Mapping[str, float], tol: float) -> list[str]:
     """Return violations if ``weights`` does not sum to 1.0 within ``tol``."""
@@ -38,6 +40,37 @@ def respects_cap(weights: Mapping[str, float], cap: float, tol: float) -> list[s
         for name, weight in weights.items()
         if weight > cap + tol
     ]
+
+
+def aggregate_within(
+    weights: Mapping[str, float], threshold: float, limit: float, tol: float
+) -> list[str]:
+    """Return violations if the names above ``threshold`` outweigh ``limit``.
+
+    The shape of every aggregate constraint in the capping guide: rule
+    4.5's "the total index weight of those companies whose individual
+    weights exceed 5% is greater than 40%", rule 4.2's UCITS "all companies
+    that have a weight greater than 4.5% in aggregate are no more than 38%
+    of the index", and the same sentence with other numbers for each RIC
+    and 40 Act variant.
+
+    Both comparisons are strict (DECISIONS.md section 2): a name sitting
+    exactly on ``threshold`` is outside the group, and a group totalling
+    exactly ``limit`` is compliant.  The second half matters — the ladder
+    of rule 4.5 drives the top five companies to 10+9+8+7+6 = 40% exactly,
+    so a ``>=`` reading would condemn the rule's own fixpoint.
+    """
+    group = [name for name, weight in weights.items() if weight > threshold + tol]
+    total = sum(weights[name] for name in group)
+    if total > limit + tol:
+        return [
+            (
+                f"the {len(group)} name(s) over {threshold!r} total {total!r}, "
+                f"which exceeds {limit!r} by more than {tol!r}: "
+                f"{summarise_names(group)}"
+            )
+        ]
+    return []
 
 
 def factors_valid(factors: Mapping[str, float]) -> list[str]:

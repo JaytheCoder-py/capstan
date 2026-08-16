@@ -10,6 +10,7 @@ would pass the first test and fail the second.
 import math
 
 from capstan.invariants import (
+    aggregate_within,
     factors_valid,
     proportions_preserved,
     respects_cap,
@@ -67,6 +68,103 @@ def test_factors_valid_reports_factors_outside_the_unit_interval() -> None:
 
 def test_factors_valid_reports_a_nan_factor() -> None:
     assert factors_valid({"A": math.nan}) != []
+
+
+def test_aggregate_within_accepts_a_group_that_stays_under_the_limit() -> None:
+    # Rule 4.5's aggregate condition: the names weighing more than 5% are
+    # A (0.10), B (0.09) and C (0.08), totalling 0.27 -- inside the 40%
+    # limit.  The 0.05 name is not "greater than" 5%, so it is not in the
+    # group at all (DECISIONS.md section 2, strict `>` at the boundary).
+    weights = {
+        "A": 0.10,
+        "B": 0.09,
+        "C": 0.08,
+        "D": 0.05,
+        **{f"T{index:02d}": 0.04 for index in range(17)},
+    }
+
+    assert aggregate_within(weights, threshold=0.05, limit=0.40, tol=1e-12) == []
+
+
+def test_aggregate_within_reports_a_group_over_the_limit() -> None:
+    # The five names over 5% total 0.10+0.09+0.09+0.08+0.07 = 0.43 > 0.40.
+    weights = {
+        "A": 0.10,
+        "B": 0.09,
+        "C": 0.09,
+        "D": 0.08,
+        "E": 0.07,
+        **{f"T{index:02d}": 0.03 for index in range(19)},
+    }
+
+    violations = aggregate_within(weights, threshold=0.05, limit=0.40, tol=1e-12)
+
+    assert len(violations) == 1
+    assert "0.43" in violations[0]
+    assert "0.4" in violations[0]
+
+
+def test_aggregate_within_accepts_a_group_exactly_on_the_limit() -> None:
+    # The three-level ladder's own fixpoint: 10+9+8+7+6 = 40 exactly.  The
+    # rule asks whether the total is *greater than* 40%, so landing on it is
+    # compliant -- and a `>=` reading would make the ladder's own output
+    # non-terminating.
+    weights = {
+        "A": 0.10,
+        "B": 0.09,
+        "C": 0.08,
+        "D": 0.07,
+        "E": 0.06,
+        **{f"T{index:02d}": 0.04 for index in range(15)},
+    }
+
+    assert aggregate_within(weights, threshold=0.05, limit=0.40, tol=1e-12) == []
+
+
+def test_aggregate_within_accepts_an_overshoot_inside_the_tolerance() -> None:
+    # A and B are the group and total 0.40 + 1e-13, a hair over the limit
+    # but well inside the tolerance.
+    weights = {
+        "A": 0.30,
+        "B": 0.10 + 1e-13,
+        **{f"T{index:02d}": 0.03 for index in range(20)},
+    }
+
+    assert aggregate_within(weights, threshold=0.05, limit=0.40, tol=1e-12) == []
+
+
+def test_aggregate_within_accepts_an_empty_group() -> None:
+    # Nothing over the threshold is an aggregate of zero, not a violation.
+    assert aggregate_within({"A": 0.5, "B": 0.5}, 0.6, 0.4, tol=1e-12) == []
+
+
+def test_aggregate_within_names_the_group_members_it_counted() -> None:
+    # The message has to say which names were counted, or a caller reading
+    # "0.43 exceeds 0.40" cannot tell a capping bug from a threshold bug.
+    weights = {
+        "A": 0.25,
+        "B": 0.24,
+        "C": 0.02,
+        **{f"T{index:02d}": 0.0196 for index in range(25)},
+    }
+
+    violations = aggregate_within(weights, threshold=0.05, limit=0.40, tol=1e-12)
+
+    assert "A" in violations[0]
+    assert "B" in violations[0]
+    assert "C" not in violations[0]
+
+
+def test_aggregate_within_truncates_a_long_group_listing() -> None:
+    # A whole index can sit above the threshold; naming every constituent
+    # produces a multi-kilobyte message that buries its own diagnosis.
+    weights = {f"N{index:04d}": 1.0 / 2000 for index in range(2000)}
+
+    violations = aggregate_within(weights, threshold=1e-6, limit=0.40, tol=1e-12)
+
+    assert len(violations) == 1
+    assert len(violations[0]) < 300
+    assert "2000" in violations[0]
 
 
 def test_proportions_preserved_accepts_a_common_lift_factor() -> None:
