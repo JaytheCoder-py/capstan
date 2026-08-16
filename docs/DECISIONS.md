@@ -66,6 +66,22 @@ still breach.
 `tests/test_single_level_properties.py::test_capping_converges_well_inside_the_iteration_guard`
 pins that the bound holds over generated vectors.
 
+**Precedent for the bound (checked 2026-08-17):** the figure is not
+arbitrary after all. FTSE Global Factor Index Series Ground Rules v8.8 (July
+2026), section 6.6.2 "Relaxation of exposure and turnover targets", bounds
+its own solver at exactly this number: "If after 100 iterations any of
+equations (27), (28) and (29) are not satisfied, all targeted active
+exposures are reduced by 2.5% and the whole process is attempted again."
+
+Two caveats on how much that supports. It bounds a tilt/turnover solver, not
+a capping redistribution — the same document's genuine capping-style loops
+are unbounded ("by iterating ... to convergence", 6.5). And the Capping
+Methodology guide itself has no iteration bound anywhere: every loop in it
+terminates on a predicate ("This process is repeated until no company weight
+exceeds y%", "(E.3) is repeated until all company weights are no greater
+than y%"). So 100 is FTSE's own order of magnitude for "give up and relax",
+but the decision to bound a *capping* loop at it remains ours.
+
 **Measured headroom (2026-08-17, single-level engine):** 20,000 random
 vectors of 3–200 names with uniform masses and feasible caps peaked at **6**
 rounds. Adversarial input is much closer to the bound: geometrically decaying
@@ -75,6 +91,12 @@ raises `ConvergenceError`. The bound is therefore correct for review-sized
 universes but is not a safe upper bound for a Russell-scale universe at a cap
 near `1/n`. Revisit when an engine is pointed at a full index — see the Task 3
 report.
+
+**Measured headroom (2026-08-17, rule 4.2 engine):** 32,000 vectors of 15 to
+45 companies across the eight aggregate variants peaked at **22** rounds in
+total across step 1, step 3 and the E.3 loop. The E.3 loop is separately
+bounded by construction — each round pins at least one more top-group
+company at y% and never unpins one — so it cannot exceed the group size.
 
 ## 4. Rule 4.3 redistribution basis
 
@@ -127,7 +149,10 @@ redistribution that is not a common multiplier.
 **Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
 §5; FTSE Russell Capping Methodology guide v5.2 (June 2026).
 
-**Pinning test:** *pending* — added with regulatory capping (Task 6).
+**Pinning test:**
+`tests/test_regulatory.py::test_the_registry_carries_the_published_parameters_for_every_variant`
+— asserts 38% for UCITS alongside the other eight variants' parameters, so
+the overview document's 48% cannot be substituted without a failure.
 
 ## 6. Engine input granularity
 
@@ -574,3 +599,315 @@ input, capped twice.
 `tests/test_msci_10_40_properties.py::test_capping_is_idempotent` — the
 assertion over generated vectors that section 12 had to withdraw for rule
 4.5, and that this engine can carry.
+
+## 19. Capping factor convention for rule 4.2
+
+**Ambiguity:** none in the guide — it states the formula outright — but it
+contradicts the convention rules 4.3, 4.4 and 4.5 use, so the difference is
+recorded rather than smoothed over. `invariants.factors_valid` asserts
+`c ∈ (0, 1]`, which is what E.13 gives for single- and two-level capping.
+That is false here.
+
+**Choice:** rule 4.2's capping factors are E.12's `c_i = w_i*/w_i` — final
+weight over **uncapped** weight — may exceed 1, and are checked with
+`invariants.factors_positive` and `factors_reproduce_weights`, not
+`factors_valid`.
+
+**Reasoning:** the guide gives the formula directly, in Step 6: "The capping
+concludes with final weights w_i* for company i in the Index. In order to
+weight the companies in the index a capping factor c_i is calculated for
+each company i (see Appendix B). c_i = w_i*/w_i (E.12)". There is no
+renormalisation to pull it back under 1, and there is nothing for one to do:
+Appendix B's index algorithm is `Σ(p e s f c)/d`, so a factor above 1 on a
+company the capping *lifted* is exactly what makes that company's share of
+the index come out at w_i*. Every rule 4.2 run that caps anything at all
+produces factors above 1, including a run that stops at Step 1's
+short-circuit — the companies that took the redistributed weight carry
+`c > 1` by construction.
+
+Note this is the same shape as MSCI's convention (section 13) and for the
+same reason, arrived at from the opposite direction: MSCI's factors exceed 1
+because its procedure forces entities *up* onto a limit, FTSE's because
+rule 4.2 publishes the raw final-over-original ratio rather than E.13's
+renormalised one.
+
+**Citation:** guide v5.2 rule 4.2 Step 6 (E.12) and Appendix B; contrast
+rule 4.4's E.13.
+
+**Pinning tests:**
+`tests/test_regulatory.py::test_step_one_alone_is_final_when_the_capping_target_is_satisfied`
+— A's factor is 0.20/0.25 = 0.8 and every lifted name's is 16/15 > 1, which
+`factors_valid` would reject.
+`tests/test_regulatory.py::test_the_small_index_capping_factors_are_final_over_uncapped`
+— pins the *denominator*: A entered at 30%, was capped to 20% by step 1 and
+finished on 20%, so its factor is 20/30 and not 1.
+`tests/test_regulatory.py::test_the_capping_factors_rebuild_the_capped_weights`
+and `tests/test_regulatory_properties.py::test_the_factors_are_positive_and_rebuild_the_capped_weights`
+pin the guarantee that replaces `factors_valid`, against masses on a
+different scale from the weights.
+
+## 20. What Step 2 discards
+
+**Ambiguity:** Step 2 ends "The weights that are capped at y% in Step 1 are
+discarded." Discarded from what? Two readings:
+
+* **(A) the companies are discarded from G** — a company capped at y% in
+  Step 1 cannot be in the top group;
+* **(B) the weights are discarded from the rest of the procedure** — Step
+  1's output is used to rank and to select G, and then dropped in favour of
+  the uncapped weights.
+
+**Choice:** (B). G is selected from the full ranking, y%-capped companies
+included, and Steps 3 to 6 are computed from the uncapped weights w.
+
+**Reasoning:** reading (B) is what the following text does. Step 3's large
+branch (4.2.2) caps "any company whose **uncapped** index weight is greater
+than 4.5%"; its small branch defines v as "the largest **uncapped** weight
+of all companies that are not in the top group G"; Step 4 opens "Let w_i be
+the uncapped weight for company i"; E.6 and E.7 take w_i; and E.12 divides
+by w_i. Step 1's vector is referred to exactly twice — by Step 1's own
+short-circuit test and by Step 2's ranking — and never again, which is
+precisely what "are discarded" describes.
+
+Reading (A) also destroys the result. A company capped at y% is the heaviest
+in the index; excluded from G it lands in T, where it is the company with
+the highest uncapped weight, so it is Step 5a's h and E.7 puts it on exactly
+4.5% — while companies a third of its size are elevated to y%. On the worked
+case of `SMALL_CASE` that means A, entering at 30%, would finish below C,
+entering at 14%.
+
+Note reading (B) makes Step 3's *large* branch indifferent to the choice
+anyway, which is worth knowing before anyone tries to test it: a company
+capped at y% in Step 1 is above 4.5% on either basis and is therefore capped
+at 4.5% by Step 3, so it is never in the free set; every company that *is*
+free was scaled by one common Step 1 lift, so its share of the free mass —
+and hence its w' — is identical whichever vector Step 3 starts from. The
+choice is observable only in Steps 4, 5 and 6, which take w directly.
+
+**Citation:** guide v5.2 rule 4.2 Steps 2, 3 (4.2.2), 4, 5a and 6.
+
+**Pinning test:**
+`tests/test_regulatory.py::test_companies_capped_in_step_one_stay_in_the_top_group`
+— asserts A, B and C are the group and that the finishing order matches the
+entering order. Under reading (A) A finishes at 4.5%.
+
+## 21. The `< 23` branch's w' is an assignment, not a capping loop
+
+**Ambiguity:** Step 3's small branch gives w' as a formula — 4.5% inside G,
+`w_i/v × 4.5%` outside it — and then adds the same paragraph its large
+branch uses: "Any company whose uncapped index weight is greater than w'
+will be capped at w' ... This process is repeated until no company weight
+exceeds w'."
+
+**Choice:** w' is the formula's assignment. The paragraph is not run as a
+cap-and-redistribute loop.
+
+**Reasoning:** it cannot be one. Every level the formula produces is at most
+4.5% — 4.5% inside G, and `w_i/v ≤ 1` outside it — so the levels total at
+most `n × 4.5%`, which is below 100% for every `n < 23`. A
+cap-and-redistribute loop against those levels caps every company in turn
+and then has nowhere to put the excess; it raises `InfeasibleCapError` for
+*every* index the branch exists to serve.
+
+That is also the reason the branch exists, and it explains the guide's 23:
+`n × 4.5% ≥ 100%` first holds at n = 23 (22 × 4.5% = 99%). The large branch
+caps at 4.5% because it can; the small branch scales instead because it
+cannot. `BRANCH_COMPANIES` carries the derivation.
+
+A second, independent confirmation comes from E.2.1. It is used "with
+u < 4.5%", and its `|w_k' - u|` offset is the only thing separating it from
+E.2.2: with `w_k' = u` the offset is zero and E.2.1 *is* E.2.2. A reading
+where a company is left at its own weight rather than assigned 4.5% would
+give `w_k' = u` and make the guide's two-branch formula pointless.
+
+**Citation:** guide v5.2 rule 4.2 Step 3, "Indices with less than 23
+companies", against 4.2.2 and E.2.1.
+
+**Pinning tests:**
+`tests/test_regulatory.py::test_the_full_procedure_on_a_small_index` — the
+worked 15-company case, whose step 3 assigns w' = 4.5% to G and
+`0.9 × w_i` outside it. A redistributive reading raises instead of
+returning.
+`::test_the_two_branches_agree_on_the_group_and_differ_on_the_tail` pins
+that the 23-company boundary changes step 3 and step 5 and nothing else.
+
+## 22. Step 5a when d_h is zero
+
+**Ambiguity:** "If d_h is zero then the capping is complete and this step 5a
+is skipped." E.7's `a` is `1/d_h × (...)`, so it is undefined there — but
+"skipped" cannot mean the companies in T keep their w', which sums to
+`1 - Σ_G w'` rather than to `1 - z%` and would leave the index off 100%.
+
+**Choice:** the `a × d_i` term is dropped and E.5 runs without it, leaving
+`w_i* = (1 - z%) × w_i'/Σ_T w'` — the plain pro-rata scaling of T onto what
+the top group left.
+
+**Reasoning:** it is the limit of the formula and the only reading that
+conserves the index. It is also what the situation means: `d_h = 0` says the
+largest company in T has the same share of T after the 4.5% capping as
+before it, which happens exactly when Step 3 capped nobody in T and simply
+lifted them all by one common factor. Their relative weights are then
+untouched, there is nothing for the adjustment to correct, and "the capping
+is complete" is a fair description of it.
+
+**Citation:** guide v5.2 rule 4.2 Step 5a, final sentence; E.5 and E.7.
+
+**Pinning test:**
+`tests/test_regulatory.py::test_step_five_a_is_skipped_when_the_intermediary_weights_moved_nobody`
+— 24 companies with nothing outside G over 4.5%, so every `d_i` is zero;
+D finishes on `52% × 0.017/0.34 = 2.6%` and the tail on 2.47%, and the trace
+records the skip. Any reading that leaves T on w' fails `sums_to_one`.
+
+## 23. Step 5b when every company in T is already at 4.5%
+
+**Ambiguity:** E.10's `d_i = (4.5% - w_i')/Σ_T(4.5% - w_j')` is 0/0 when
+every company in T carries `w_i' = 4.5%`.
+
+**Choice:** equal shares, `d_i = 1/|T|`.
+
+**Reasoning:** by the small branch's own formula, `w_i' = w_i/v × 4.5%`, so
+`w_i' = 4.5%` for every company in T means `w_i = v` for every one of them —
+they all carry the *same* uncapped weight. Equal shares is then the only
+choice that does not depend on an ordering the guide never mentions, and it
+is the symmetric limit of E.10.
+
+This is not a corner case reached only by adversarial input: it is what a
+flat tail gives, and the flat tail is the natural way to write a worked
+example.
+
+**Citation:** guide v5.2 rule 4.2 Step 5b, E.9 to E.11, and Step 3's small
+branch.
+
+**Pinning tests:**
+`tests/test_regulatory.py::test_the_full_procedure_on_a_small_index` — its
+twelve tail names are not all equal (D enters at 5%, the rest at 2.6364%),
+so E.10's shares are 0 for D and 1/11 for the others and the equal-share
+fallback must *not* fire.
+`::test_the_group_is_elevated_by_e_two_one_when_its_smallest_is_under_the_threshold`
+has a wholly flat T and must take the fallback, landing every one of its
+twelve names on 52%/12. A uniform-share implementation fails the first, and
+one that raises on 0/0 fails the second.
+
+## 24. E.2 and E.3 when the shares sum to zero
+
+**Ambiguity:** E.2.1's numerator, `|w_k' - u| + w_i - w_i'`, is zero for the
+company holding u — that is what the offset is *for*. When an E.3 round pins
+every other member of the top group at y%, that company can be the only one
+left below y%, and the shares then sum to zero with a positive amount still
+to distribute.
+
+**Choice:** equal shares, as in section 23.
+
+**Reasoning:** the amount to distribute is fixed by conservation — E.2 and
+E.3 both hold the group at exactly z% — so with one company left below y%
+the split is forced whatever basis is used, and equal shares is the reading
+that also covers the (rarer) case of several. The alternative, refusing, is
+worse: it fails on inputs the procedure otherwise handles correctly, and the
+answer it refuses to give is the only arithmetically possible one.
+
+Note that the *first* E.2 pass cannot reach this: the procedure only gets
+past Step 1 if some company exceeds 4.5% after the y% capping, and the
+heaviest such company is always in G, so at least one share is positive.
+
+**Citation:** guide v5.2 rule 4.2 Step 4, E.2.1 and E.3.1.
+
+**Pinning test:**
+`tests/test_regulatory.py::test_the_group_is_elevated_by_e_two_one_when_its_smallest_is_under_the_threshold`
+— A 40%, B 30%, C 4.4%: E.3 pins A, then pins B, and leaves C alone below y
+with a share of zero. C takes the last 3.5 points and the group lands on 48%
+exactly. An implementation that raises here cannot cap the vector at all.
+
+## 25. Rule 4.2's aggregate target is not always reachable
+
+**Ambiguity:** none — this records a *limitation of the published
+procedure*, verified by measurement, so that it is not mistaken for a defect
+in the engine and "fixed" into guide-divergence later.
+
+**The behaviour:** rule 4.2 can return an index whose companies over 4.5%
+total more than z%. Step 4 conserves the top group at exactly z%, so the
+breach is always in the companies outside it: Step 5 hands T the remaining
+`1 - z%`, and if there are not enough companies in T to carry it under 4.5%
+apiece, some of them must finish above the threshold.
+
+For Step 5b the condition is algebra. `w_i* = w_i' + a d_i` with
+`d_i = (4.5% - w_i')/Σ_T(4.5% - w_j')` and `a = (1 - z%) - Σ_T w_i'`, so
+`w_i* ≤ 4.5%` reduces to `a ≤ Σ_T(4.5% - w_j')`, which is exactly
+`1 - z% ≤ |T| × 4.5%`.
+
+**Why the guide's own floor does not prevent it:** Step 1's short-circuit
+counts are exactly the feasibility floor `ceil(z/y) + ceil((1-z)/4.5%)` for
+all eight variants (see
+`tests/test_regulatory.py::test_the_minimum_company_counts_are_the_feasibility_floor`),
+but that derivation assumes the *smallest* top group the target admits —
+`ceil(z/y)` companies at y% each. A flatter index needs more companies to
+reach z% cumulative, so Step 2 selects a larger G, T is correspondingly
+shorter, and the floor no longer guarantees room. Worked case, RIC at its
+floor of 15 companies, weights 16.85, 15.87, 11.49, 9.86, 8.67, 7.68, 7.30,
+6.50, 5.35, 4.13, 3.82, 1.79, 0.54, 0.12, 0.03: Step 2 takes four companies
+to reach 48%, leaving |T| = 11 against the 11.56 needed, and the eleven
+finish between 4.55% and 4.94%. A compliant vector for 15 companies does
+exist — three at 16% and twelve at 4.5% — so this is the procedure not
+finding one, not the arithmetic being impossible.
+
+**Choice:** publish what the procedure gives and document it. Guide fidelity
+is the stronger constraint, and the alternative — re-selecting G, or
+iterating Steps 2 to 5 — is nowhere in rule 4.2.
+
+**Measured (2026-08-17):** 32,000 vectors of 15 to 45 companies across the
+eight aggregate variants. 191 breached. The predicate
+`(n - |G|) × 4.5% < 1 - z%` matched the breach **exactly**, with zero
+mismatches in either direction. 60% of the breaches were at the variant's
+own floor and none was more than 3 companies above it, so the reachable
+region is narrow — but it is not empty, and it is widest for the variants
+whose z is furthest above `4.5% × ceil(z/y)` (40 Act and RIC 22.5/45
+between them account for 70% of the cases).
+
+**Citation:** guide v5.2 rule 4.2 Steps 1, 2, 5a and 5b, and the capping
+targets of 4.2.1.
+
+**Pinning tests:**
+`tests/test_regulatory_properties.py::test_the_aggregate_target_holds_whenever_the_tail_can_carry_it`
+— asserts the target over generated vectors *under the predicate*, and
+asserts the short-circuit branch in its own terms. It fails if the engine
+stops meeting the target where it can.
+`tests/test_regulatory.py::test_the_full_procedure_on_a_small_index` is the
+case just inside the boundary: |T| = 12 against the 11.56 needed, and its
+tail lands on 4.3182%.
+
+## 26. Rule 4.2 is a fixpoint exactly when its output is compliant
+
+**Ambiguity:** none — recorded because the analogous assumption was false
+for rule 4.5 (section 12) and true for MSCI 10/40 (section 18), and this
+engine sits between them.
+
+**The property:** if `cap_regulatory` returns a compliant index, capping it
+again returns it bit for bit with every factor at exactly 1. If it returns a
+non-compliant one — the family of section 25 — the second run moves weight.
+
+**Why it holds:** a compliant vector has nothing above y%, so Step 1's loop
+does no rounds and leaves the weights untouched; the aggregate half of the
+target then passes, so Step 1's own short-circuit fires — "they then become
+the final weights of the index" — and Steps 2 to 5 never run. The equality
+is exact rather than approximate because no arithmetic happens at all.
+
+The converse holds for the same reason: a vector breaching the aggregate
+fails Step 1's test, so the second run goes on to Step 2 and re-selects a
+group from a different vector.
+
+**Measured (2026-08-17):** 24,000 vectors across the eight aggregate
+variants. Every compliant result re-capped to a drift of exactly 0.0; the
+count of non-fixpoints equalled the count of aggregate breaches in every
+variant, with a worst drift of 2.3e-2 of index weight.
+
+**Consequence for callers:** cap once and publish. Do not loop to stability;
+where the second run would move weight, it is because the first run's output
+was not compliant, and a second pass does not make it so.
+
+**Citation:** guide v5.2 rule 4.2 Step 1's short-circuit; contrast
+DECISIONS.md sections 12 and 18.
+
+**Pinning test:**
+`tests/test_regulatory_properties.py::test_a_compliant_result_is_an_exact_fixpoint`
+— asserts bit-for-bit equality and `c = 1` over generated vectors, gated on
+compliance. Asserting it unconditionally is the mistake section 12 had to
+withdraw for rule 4.5.

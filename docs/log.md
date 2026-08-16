@@ -313,3 +313,91 @@ engines too). DECISIONS.md §13.
 
 Six new DECISIONS entries, §13–§18. 251 tests pass in 42s;
 `ruff check .` and `mypy --strict` clean.
+
+## 2026-08-17 — Task 6: Rule 4.2 regulatory capping
+
+`src/capstan/regulatory.py`: `cap_regulatory(weights, variant)` over all
+nine variants of rule 4.2.1, with the six-step procedure, both company-count
+branches, and the E.3 overflow loop.
+
+**The formulas were read off rendered pages, not extracted text.** pypdf
+mangles the guide's 2-D equations — E.2.1's numerator comes out as three
+separate lines with the fraction bar lost — so pages 8 to 11 were rendered
+to PNG with PyMuPDF at 170 dpi and the formula regions re-cropped at 400 to
+500 dpi and read directly. Every equation from E.1 to E.12 was transcribed
+from the image. Two readings that the extracted text left genuinely
+ambiguous were settled that way: E.2.1's `|w_k' - u|` offset sits *inside*
+the denominator's sum (it has to, or the shares do not sum to 1 and the
+group does not land on z%), and E.11's index set is T, not G.
+
+**The guide's own numbers confirmed two structural readings.** Step 1's
+short-circuit counts — 19 for UCITS and 40 Act, 15 for RIC and RIC 22.5/45,
+21 for RIC 6/45, 18 for RIC 10/45, 17 for RIC 10/48, 20 for 40 Act 15/22.5
+— are exactly `ceil(z/y) + ceil((1-z)/4.5%)` for all eight, which is the
+smallest index for which the capping target is satisfiable at all. And
+Step 3's 23-company branch is exactly where `n x 4.5% >= 100%` starts to
+hold, which is why the small branch cannot run the cap-and-redistribute
+loop its text describes and assigns w' instead (DECISIONS.md §21). Neither
+was fitted; both fell out of the arithmetic, and both are asserted by tests.
+
+**"The weights that are capped at y% in Step 1 are discarded" was the hard
+call.** Read as discarding the *companies* from the top group, it takes the
+largest company in the index, puts it in T where it becomes step 5a's h,
+and drives it to 4.5% while companies a third its size are elevated to y%.
+Read as discarding the *weights* — Step 1's vector is used to rank and then
+dropped, and steps 3 to 6 work from the uncapped weights — everything the
+guide says afterwards is consistent: 4.2.2 caps "uncapped index weight", v
+is "the largest uncapped weight", E.6, E.7 and E.12 all take w_i. Reading B
+it is, with the rank inversion pinned as a test (DECISIONS.md §20).
+
+**Two limitations are the engine's, honestly, and neither is a defect.**
+The aggregate target is not always reachable: step 5 hands the companies
+outside G the remaining `1 - z%`, and where there are too few of them to
+carry it under 4.5% apiece, some finish above the threshold. The predicate
+`(n - |G|) x 4.5% < 1 - z%` matched that breach **exactly** over 32,000
+generated vectors, zero mismatches in either direction; 60% of the 191
+breaches sat at the variant's own floor. And idempotence holds exactly when
+the output is compliant — because a compliant vector re-enters Step 1,
+breaches nothing, and takes the short-circuit — so the property is asserted
+under that gate rather than unconditionally, the mistake §12 had to withdraw
+for rule 4.5. DECISIONS.md §25 and §26.
+
+**Smoke test against a published index: close, but not inside 0.15pp.**
+Russell Top 200 Growth on 28 June 2024 under RIC. The five disclosed
+capped weights total 47.6%, and rule 4.2's Step 4 conserves the top group
+at *exactly* z = 48%, so no input reproduces both. The construction is
+therefore irrelevant to the answer, which was verified rather than assumed:
+five very different synthetic tails — geometric at 0.90 and 0.96, two power
+laws, and flat — give bit-identical top-five outputs. Raw deviation 0.22pp
+at worst (Microsoft, 12.02 against 11.80). Scaling both groups to the same
+total, which is what comparing a factor-frozen index snapshot against a
+fresh capping run requires, brings every name inside 0.14pp. Rule 4.1.1
+explains the gap: the capping factors are fixed on "prices at close on the
+second Friday of the review month" and the index then floats on them, so a
+28 June snapshot is two weeks of price drift past the vector the capping
+saw. Reported DONE_WITH_CONCERNS.
+
+**The iteration guard now has a precedent.** FTSE Global Factor Index
+Series Ground Rules v8.8 (July 2026) §6.6.2 bounds its own solver at 100:
+"If after 100 iterations any of equations (27), (28) and (29) are not
+satisfied, all targeted active exposures are reduced by 2.5%". It bounds a
+tilt solver rather than a capping loop, and the Capping Methodology guide
+has no bound anywhere, so 100 is FTSE's order of magnitude but the decision
+to bound a capping loop at it stays ours. DECISIONS.md §3, which also
+records rule 4.2's measured headroom: 22 rounds worst case over 32,000
+vectors.
+
+**Ten seeded defects, nine caught.** Dropping E.2.1's offset, taking E.2's
+numerators from the step-1 weights, skipping step 5a's adjustment, reading
+h off the intermediary weights, uniform step 5b shares, v from the whole
+index, ignoring the company count, E.12 over the capped weight, excluding
+the intersecting company from G, and ranking G by name — each was seeded and
+each broke tests. The tenth, driving the E.3 loop's shares from w' rather
+than w*, survived and *should*: the update is affine with one multiplier, so
+the two bases give proportional numerators and identical shares unless the
+E.3 loop pins the anchor itself. That is recorded in `_elevation_shares`
+rather than chased with a test.
+
+Eight new DECISIONS entries, §19–§26, plus §3's precedent and §5's
+now-satisfied pinning test. 323 tests pass in 60s; `ruff check .` and
+`mypy --strict` clean.
