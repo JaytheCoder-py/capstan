@@ -392,8 +392,14 @@ def test_an_allocation_that_drives_a_weight_negative_is_abandoned() -> None:
 
 def test_a_filled_combined_cap_leaves_no_room_for_a_variable_high_cap() -> None:
     """Four names at ICL are the whole combined cap, so nothing else may
-    stay above CT: the high caps factor is driven to zero, which would
-    delete the variable high cap rather than reduce it."""
+    stay above CT.
+
+    The high caps factor is ``(CCL - cap*ICL) / high_cap_total``, which is
+    exactly zero here, so E05 would be deleted rather than reduced.  What
+    rejects the candidate is the *ordering* test: E05 falls to nothing
+    while the names below it are lifted past it.  That is why the engine
+    needs no separate positivity test after the reallocation.
+    """
     filled = named([0.09] * 4 + [0.06] + [(1 - 0.42) / 18] * 18)
 
     assert cap_at_pivots(filled, Pivots(cap=4, high=None, low=None)) is None

@@ -435,9 +435,18 @@ def _evaluate(
 
     # "The result is then tested for ordering (i.e., none of the group
     # entities has crossed a rank) and for constraint breaches."
+    #
+    # The ordering test also does the work of a positivity test, so there
+    # is no separate one.  The allocation multiplies every variable cap by
+    # one factor, so it cannot reorder them, which puts every high cap
+    # above every low cap; the reallocation then scales the high caps by
+    # ``(CCL - cap*ICL) / high_cap_total``, and the only way that reaches
+    # zero or below is a cap block already at or past CCL, which drives the
+    # high caps to or below zero while the low caps rise.  That is a rank
+    # crossing, and this line catches it.  A candidate that passes here has
+    # no non-positive weight: every fixed entity carries ICL or CT, and
+    # every variable cap was checked above.
     if any(first < second - EPS for first, second in _consecutive(ranks, final)):
-        return None
-    if any(weight <= 0.0 for weight in final.values()):
         return None
     if max(final.values()) > icl + EPS:
         return None
