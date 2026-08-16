@@ -105,12 +105,40 @@ def universe(variant: RegulatoryVariant) -> st.SearchStrategy[dict[str, float]]:
     return company_weights(5)
 
 
+def largest_possible_group(z: float) -> int:
+    """``ceil(z / 4.5%)`` — the most companies step 2 can ever select.
+
+    Derived from the input alone, which is the point: the headline
+    aggregate property gates on this rather than on the |G| the engine
+    reports, so a step 2 that over-selected could not both cause a breach
+    and excuse itself from the check.
+
+    Why the bound holds.  The procedure only reaches step 2 when the
+    companies over 4.5% outweigh z% between them, and those companies are a
+    *prefix* of the ranking, so G — the shortest prefix whose cumulative
+    reaches z% — lies inside it and every member is over 4.5%.  All but the
+    last member together weigh less than z%, or the loop would have stopped
+    sooner, so ``(|G| - 1) x 4.5% < z%``.
+
+    Computed in basis points: ``ceil(0.45/0.045)`` is 11 in floating point
+    and 10 in fact.
+    """
+    return -(-round(z * 10_000) // round(COMBINATION_THRESHOLD * 10_000))
+
+
+def guaranteed_tail_capacity(count: int, z: float) -> float:
+    """The least the companies outside G can hold at 4.5% each."""
+    return (count - largest_possible_group(z)) * COMBINATION_THRESHOLD
+
+
 def top_group_size(result: CapResult) -> int | None:
     """The size of G, read back off the trace, or ``None`` if step 1 ended it.
 
-    Reading it off the trace rather than re-deriving it keeps the property
-    honest: a property that recomputed step 2 would be asserting its own
-    arithmetic.  The format is pinned by
+    Only ``test_the_section_twenty_five_predicate_matches_the_breach_exactly``
+    uses this, and there the engine's own group *is* the subject: the
+    property is about the relationship between |G| and the breach.  The
+    headline invariant deliberately does not depend on it.  The trace format
+    is pinned by
     ``test_regulatory.py::test_the_trace_records_one_line_per_step``.
     """
     line = next(
@@ -205,26 +233,68 @@ def test_the_aggregate_target_holds_whenever_the_tail_can_carry_it(
     5b this is algebra: ``w_i* <= 4.5%`` reduces to ``a <= sum(4.5% - w')``,
     which is ``1 - z% <= |T| x 4.5%``.  DECISIONS.md section 25.
 
-    The short-circuit branch is asserted too, in its own terms: the guide
-    publishes the y%-capped weights below the company count whether or not
-    they meet the target, so a breach there is only legitimate under the
-    count.
+    The room is measured against the *largest group step 2 could possibly
+    select*, ``ceil(z/4.5%)``, and not against the |G| the engine reports.
+    That matters: gating on the engine's own group size would let a step 2
+    that over-selected cause a breach and suppress the check that catches
+    it.  The bound costs nothing in practice — it makes the assertion
+    unconditional from 23 companies up, because
+    ``n x 4.5% >= (1 - z%) + ceil(z/4.5%) x 4.5%`` reduces to
+    ``n x 4.5% >= 100%``, the same threshold step 3 branches on.
     """
     vector = weights.draw(universe(variant))
     assert variant.aggregate_cap is not None
-    assert variant.minimum_companies is not None
+    z = variant.aggregate_cap
     result = cap_regulatory(vector, variant)
     violations = aggregate_within(
-        result.weights, COMBINATION_THRESHOLD, variant.aggregate_cap, tol=1e-9
+        result.weights, COMBINATION_THRESHOLD, z, tol=1e-9
     )
+
+    if guaranteed_tail_capacity(len(vector), z) >= 1.0 - z - 1e-9:
+        assert violations == []
+
+
+@pytest.mark.parametrize(
+    "variant",
+    [variant for variant in VARIANT_CASES if variant.aggregate_cap is not None],
+    ids=lambda v: v.label,
+)
+@SETTINGS
+@given(weights=st.data())
+def test_the_section_twenty_five_predicate_matches_the_breach_exactly(
+    variant: RegulatoryVariant, weights: st.DataObject
+) -> None:
+    """DECISIONS.md section 25's characterisation, asserted rather than
+    described: the aggregate is missed **if and only if**
+    ``(n - |G|) x 4.5% < 1 - z%``.
+
+    This is the one property whose subject is step 2's own output, so it
+    reads |G| off the trace deliberately.  It also pins the bound the
+    headline property gates on — ``|G| <= ceil(z/4.5%)`` — which turns that
+    gate's soundness argument into an assertion: an over-selecting step 2
+    fails here directly.
+
+    The other half of the section — that the top group still totals exactly
+    z% however short the tail is — is pinned by
+    ``test_regulatory.py::test_the_aggregate_target_is_missed_when_the_tail_is_too_short``
+    rather than here, because the trace truncates a name list past eight
+    entries and |G| reaches eleven.
+    """
+    vector = weights.draw(universe(variant))
+    assert variant.aggregate_cap is not None
+    z = variant.aggregate_cap
+    result = cap_regulatory(vector, variant)
 
     size = top_group_size(result)
     if size is None:
-        assert violations == [] or len(vector) < variant.minimum_companies
         return
+
+    assert size <= largest_possible_group(z)
     room = (len(vector) - size) * COMBINATION_THRESHOLD
-    if room >= 1.0 - variant.aggregate_cap - 1e-9:
-        assert violations == []
+    breached = bool(
+        aggregate_within(result.weights, COMBINATION_THRESHOLD, z, tol=1e-9)
+    )
+    assert breached == (room < 1.0 - z - 1e-9)
 
 
 @pytest.mark.parametrize("variant", VARIANT_CASES, ids=lambda v: v.label)

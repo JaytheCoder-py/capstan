@@ -139,7 +139,7 @@ def test_step_one_alone_is_final_when_the_capping_target_is_satisfied() -> None:
     # above 1 (DECISIONS.md section 19) -- 0.032/0.03 = 16/15.
     assert result.factors["A"] == pytest.approx(0.8)
     assert result.factors["S00"] == pytest.approx(16 / 15)
-    assert any("target satisfied" in line for line in result.trace)
+    assert any("step 1: target met" in line for line in result.trace)
 
 
 def test_step_one_alone_is_final_below_the_variant_company_count() -> None:
@@ -168,6 +168,9 @@ def test_step_one_alone_is_final_below_the_variant_company_count() -> None:
     over = sum(w for w in result.weights.values() if w > COMBINATION_THRESHOLD)
     assert over == pytest.approx(0.575)
     assert any("14 companies" in line for line in result.trace)
+    # Symmetric with the satisfied path: a caller grepping the trace for the
+    # outcome gets an answer on both exits.
+    assert any("target NOT met" in line for line in result.trace)
 
 
 def test_ucits_thirty_eighteen_is_delegated_to_rule_four_three() -> None:
@@ -644,8 +647,8 @@ def test_the_trace_records_one_line_per_step() -> None:
             "gap of 0.234"
         ),
         (
-            "result: heaviest 0.2 against y 0.2, names over 0.045 total 0.48 "
-            "against z 0.48"
+            "result: target met - heaviest 0.2 against y 0.2, names over "
+            "0.045 total 0.48 against z 0.48"
         ),
     ]
     # One step 1 round plus one E.3 round.
@@ -747,3 +750,83 @@ def test_the_group_is_ranked_by_capped_weight_and_not_by_name_or_input_order() -
         )
     # The output keeps the caller's key order, whatever the ranking did.
     assert list(result.weights) == list(weights)
+
+
+#: A vector in the DECISIONS.md section 25 region: the aggregate target is
+#: missed because too few companies sit outside the top group to carry
+#: 1 - z% under 4.5% apiece.  RIC at its floor of 15 companies, flat enough
+#: that step 2 needs four companies to reach 48% -- which leaves |T| = 11
+#: against the 11.56 the tail would need.
+UNREACHABLE_CASE: dict[str, float] = {
+    "A": 0.16,
+    "B": 0.14,
+    "C": 0.10,
+    "D": 0.09,
+    **flat(11, 0.51),
+}
+
+
+def test_the_aggregate_target_is_missed_when_the_tail_is_too_short() -> None:
+    """Rule 4.2 can publish a breach, and this is what it looks like.
+
+    Nothing is over y = 20%, so step 1 caps nothing and the weights are
+    unchanged; every company is over 4.5%, so the aggregate is 100% and the
+    procedure continues past step 1.  Step 2's cumulative runs 16, 30, 40,
+    49 and first reaches 48% at D, so G = {A, B, C, D} and T is eleven
+    names at 0.51/11 = 4.6364%.
+
+    Step 3 (<23): v is a tail name's 4.6364%, so w' is 4.5% for all fifteen.
+    Step 4 by E.2.2, budget z - sum(w') = 48 - 18 = 30 points over
+    |w' - w| = 11.5, 9.5, 5.5 and 4.5, totalling 31:
+        A* = 4.5 + 30 x 11.5/31 = 15.6290%
+        B* = 4.5 + 30 x  9.5/31 = 13.6935%
+        C* = 4.5 + 30 x  5.5/31 =  9.8226%
+        D* = 4.5 + 30 x  4.5/31 =  8.8548%
+    Nothing breaches y, so E.3 never runs and the group lands on 48% exactly.
+
+    Step 5b then has to fit 52% into eleven companies: a = 52 - 49.5 = 2.5
+    points over eleven zero gaps, so each takes 2.5/11 and finishes on
+    4.7273% -- above the threshold, whatever the split.  Eleven companies
+    cannot hold 52% under 4.5% each; 11 x 4.5 = 49.5.
+
+    The breach is entirely outside G, which is the invariant DECISIONS.md
+    section 25 rests on: step 4 conserves the group at exactly z however
+    short the tail is.
+    """
+    result = cap_regulatory(UNREACHABLE_CASE, RIC)
+
+    assert result.weights["A"] == pytest.approx(0.15629032258064516)
+    assert result.weights["B"] == pytest.approx(0.13693548387096774)
+    assert result.weights["C"] == pytest.approx(0.09822580645161290)
+    assert result.weights["D"] == pytest.approx(0.08854838709677419)
+    for name in flat(11, 0.51):
+        assert result.weights[name] == pytest.approx(0.04727272727272727)
+
+    assert sum(result.weights.values()) == pytest.approx(1.0)
+    # The group is on z exactly; every point of the breach is in the tail.
+    group = sum(result.weights[name] for name in ("A", "B", "C", "D"))
+    assert group == pytest.approx(0.48)
+    over = sum(w for w in result.weights.values() if w > COMBINATION_THRESHOLD)
+    assert over == pytest.approx(1.0)
+    # The individual cap still holds — only the aggregate half is missed.
+    assert respects_cap(result.weights, RIC.individual_cap, tol=1e-9) == []
+
+
+def test_the_result_line_states_whether_the_target_was_met() -> None:
+    """A caller who reads the trace must be told, on either outcome.
+
+    The weights alone do not say: a breaching index looks like any other
+    normalised vector, and the guide's own procedure produces one both
+    below the company count and in the section 25 region.  The vocabulary
+    is the same on all three exits — Step 1's two short-circuits and the
+    full pipeline — so `"target NOT met"` is one grep.
+    """
+    met = cap_regulatory(SMALL_CASE, RIC)
+    missed = cap_regulatory(UNREACHABLE_CASE, RIC)
+
+    assert met.trace[-1].startswith("result: target met - ")
+    assert missed.trace[-1].startswith("result: target NOT met - ")
+    # Both ran the whole procedure, so this is not the short-circuit
+    # wording being asserted twice.
+    for result in (met, missed):
+        assert any(line.startswith("step 5b") for line in result.trace)

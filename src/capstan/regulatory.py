@@ -82,7 +82,7 @@ from capstan._engine import (
 )
 from capstan._text import summarise_names
 from capstan.errors import CappingInputError, ConvergenceError, InfeasibleCapError
-from capstan.invariants import aggregate_within
+from capstan.invariants import aggregate_within, respects_cap
 from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
 from capstan.two_level import cap_two_level
 
@@ -195,6 +195,20 @@ def cap_regulatory(
     ``invariants.factors_valid`` does not apply to this engine's output;
     use ``factors_positive`` with ``factors_reproduce_weights``.
     DECISIONS.md section 19.
+
+    **The returned weights can miss the capping target, and the caller has
+    to check.**  Rule 4.2 has two exits that publish a breach on purpose.
+    Step 1 stops below the variant's company count "or the index has less
+    than 19 companies for UCITS or 40 Act ... they then become the final
+    weights of the index" — whether or not they satisfy the target, because
+    below that count nothing satisfies it.  And step 5 hands the companies
+    outside the top group the remaining ``1 - z%``, which cannot be carried
+    under 4.5% apiece when there are fewer than ``(1 - z%)/4.5%`` of them,
+    so the aggregate half of the target is missed (DECISIONS.md section
+    25).  The last line of ``CapResult.trace`` states the outcome on every
+    exit, as ``target met`` or ``target NOT met``; a caller publishing a
+    regulated index should assert it, or re-check the weights with
+    ``invariants.respects_cap`` and ``invariants.aggregate_within``.
     """
     validate_weight_vector(weights)
     if variant.aggregate_cap is None or variant.largest_company_cap is not None:
@@ -212,7 +226,7 @@ def cap_regulatory(
 
     capped, trace, rounds = _step_one(weights, variant)
     iterations = len(rounds)
-    exit_lines = _short_circuit(weights, capped, variant.label, z, floor)
+    exit_lines = _short_circuit(weights, capped, variant.label, y, z, floor)
     if exit_lines is not None:
         trace.extend(exit_lines)
         return CapResult(
@@ -281,8 +295,9 @@ def cap_regulatory(
         weight for weight in final.values() if weight > COMBINATION_THRESHOLD + EPS
     )
     trace.append(
-        f"result: heaviest {max(final.values()):.6g} against y {y:.6g}, names "
-        f"over {COMBINATION_THRESHOLD:.6g} total {load:.6g} against z {z:.6g}"
+        f"result: {_target_outcome(final, y, z)} - heaviest "
+        f"{max(final.values()):.6g} against y {y:.6g}, names over "
+        f"{COMBINATION_THRESHOLD:.6g} total {load:.6g} against z {z:.6g}"
     )
     return CapResult(
         weights=final,
@@ -623,10 +638,25 @@ def _step_one(
     return current, trace, rounds
 
 
+def _target_outcome(weights: Mapping[str, float], y: float, z: float) -> str:
+    """"target met" or "target NOT met", against both halves of 4.2.1.
+
+    "All companies that have a weight greater than 4.5% in aggregate are no
+    more than z% of the index; No individual company in the index has a
+    weight greater than y% of the index."  Both are tested, on every exit,
+    so the phrase means the same thing wherever it appears in the trace.
+    """
+    missed = respects_cap(weights, y, EPS) or aggregate_within(
+        weights, COMBINATION_THRESHOLD, z, EPS
+    )
+    return "target NOT met" if missed else "target met"
+
+
 def _short_circuit(
     weights: Mapping[str, float],
     capped: Mapping[str, float],
     label: str,
+    y: float,
     z: float,
     floor: int,
 ) -> list[str] | None:
@@ -637,10 +667,17 @@ def _short_circuit(
     then become the final weights of the index.  Otherwise, the capping
     proceeds to the next step."
 
-    Only the aggregate half of the target is tested: Step 1 has just driven
-    every company to y% or below, so the individual half holds by
-    construction.
+    Only the aggregate half of the target decides the *exit*: Step 1 has
+    just driven every company to y% or below, so the individual half holds
+    by construction.  The reported outcome still names both, so that the
+    trace vocabulary does not change meaning between exits.
+
+    The second exit always reports a miss — it is only reached when the
+    first one did not fire — which is the guide's instruction and not a
+    defect: below the count no weight vector satisfies the target at all
+    (DECISIONS.md section 25).
     """
+    outcome = _target_outcome(capped, y, z)
     load = sum(
         weight
         for weight in capped.values()
@@ -649,7 +686,7 @@ def _short_circuit(
     if not aggregate_within(capped, COMBINATION_THRESHOLD, z, EPS):
         return [
             (
-                f"step 1: target satisfied - names over "
+                f"step 1: {outcome} - names over "
                 f"{COMBINATION_THRESHOLD:.6g} total {load:.6g} against {z:.6g}"
             )
         ]
@@ -658,7 +695,7 @@ def _short_circuit(
             (
                 f"step 1: {len(weights)} companies is below the "
                 f"{label} floor of {floor}, so "
-                f"the y%-capped weights are final; names over "
+                f"the y%-capped weights are final; {outcome} - names over "
                 f"{COMBINATION_THRESHOLD:.6g} total {load:.6g} against "
                 f"{z:.6g}"
             )
