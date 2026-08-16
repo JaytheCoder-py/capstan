@@ -29,7 +29,11 @@ overview document uses `>=`.
 **Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
 §2; FTSE Russell Capping Methodology guide v5.2 (June 2026).
 
-**Pinning test:** *pending* — added with single-level capping (Task 3).
+**Pinning test:**
+`tests/test_single_level.py::test_weight_exactly_at_the_cap_is_not_a_breach` —
+two names at exactly 50% under a 50% cap come back untouched. Under the
+overview document's `>=` reading both would be capped, which also leaves
+the redistribution step with no uncapped names to spread the excess over.
 
 ## 3. Termination guard
 
@@ -42,7 +46,26 @@ defined once in `schemes.py` and imported everywhere.
 **Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
 §3.
 
-**Pinning test:** *pending* — added with single-level capping (Task 3).
+**Pinning tests:** three, one per half of the decision.
+`tests/test_single_level.py::test_overshoot_smaller_than_eps_is_not_a_breach`
+pins the tolerance — a weight over the cap by 5e-13 must not start a
+capping round.
+`tests/test_single_level.py::test_refusing_to_iterate_past_the_guard`
+pins the bound — with `MAX_ITERATIONS` monkeypatched to 1, a case needing
+two rounds raises `ConvergenceError` instead of returning weights that
+still breach.
+`tests/test_single_level_properties.py::test_capping_converges_well_inside_the_iteration_guard`
+pins that the bound holds over generated vectors.
+
+**Measured headroom (2026-08-17, single-level engine):** 20,000 random
+vectors of 3–200 names with uniform masses and feasible caps peaked at **6**
+rounds. Adversarial input is much closer to the bound: geometrically decaying
+masses (ratio 0.5) at the tightest feasible cap (`1/n`) took **37** rounds at
+n=200 and **76** at n=500, and *exceeded* 100 at n=1000, where the engine
+raises `ConvergenceError`. The bound is therefore correct for review-sized
+universes but is not a safe upper bound for a Russell-scale universe at a cap
+near `1/n`. Revisit when an engine is pointed at a full index — see the Task 3
+report.
 
 ## 4. Rule 4.3 redistribution basis
 
