@@ -23,8 +23,8 @@ capstan = ["py.typed"]
 
 [tool.mypy]
 strict = true
-files = ["src/capstan", "tests"]
-mypy_path = "src"
+files = ["src/capstan", "tests", "tools"]
+mypy_path = ["src", "tools"]
 explicit_package_bases = true
 
 [tool.ruff]
