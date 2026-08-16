@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "capstan"
+version = "0.1.0"
+description = "Index weight-capping engine"
+requires-python = ">=3.12"
+dependencies = []
+
+[project.optional-dependencies]
+fetch = ["pypdf"]
+
+[dependency-groups]
+dev = ["pytest", "hypothesis", "mypy", "ruff"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+capstan = ["py.typed"]
+
+[tool.mypy]
+strict = true
+files = ["src/capstan", "tests"]
+mypy_path = "src"
+explicit_package_bases = true
+
+[tool.ruff]
+target-version = "py312"
+
+[tool.ruff.lint]
+extend-select = ["I"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
