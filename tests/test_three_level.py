@@ -29,7 +29,11 @@ from capstan.errors import (
     ConvergenceError,
     InfeasibleCapError,
 )
-from capstan.invariants import factors_valid
+from capstan.invariants import (
+    aggregate_within,
+    factors_valid,
+    respects_cap,
+)
 from capstan.three_level import (
     AGGREGATE_LIMIT,
     AGGREGATE_THRESHOLD,
@@ -253,6 +257,55 @@ def test_capping_a_capped_result_again_changes_nothing() -> None:
 
         assert twice.weights == pytest.approx(once.weights, abs=TOL)
         assert twice.iterations == 0
+
+
+def test_the_result_need_not_be_a_fixpoint_of_the_procedure() -> None:
+    # DECISIONS.md section 12.  This is documented behaviour, not a defect:
+    # the guide's procedure is not a fixpoint operator, and matching the
+    # guide beats being able to re-run without effect.
+    #
+    # Ranks are read once per pass (section 8), so a sub-stage's
+    # redistribution can lift a company sitting *below* the ladder position
+    # it would have been measured against, and the pass then exits because
+    # both published constraints hold (section 10).
+    #   input   A 0.10  B 0.10  C 0.10  D 0.0895  and 20 names at 0.030525
+    #   2a pins A at 10%.  2b caps B to 9%, freeing 0.01 over a free mass
+    #   of 0.80 -- a lift of 0.81 / 0.80 = 1.0125 that takes C to 0.10125
+    #   and D to 0.0895 * 1.0125 = 0.09061875.  C is over the 10% cap, so
+    #   the ladder advances.  2c caps C to 8%, freeing 0.02125 over a free
+    #   mass of 0.81 - 0.10125 = 0.70875, a lift of 0.73 / 0.70875:
+    #     D -> 0.09061875 * 0.73 / 0.70875 = 0.09333571...
+    #   Nothing is over 10% and the companies over 5% total 0.363336, so
+    #   the pass exits -- with D, now the second largest company, sitting
+    #   above the 9% the ladder gave that position.  Re-running caps it.
+    weights = {
+        "A": 0.10,
+        "B": 0.10,
+        "C": 0.10,
+        "D": 0.0895,
+        **{f"T{index:02d}": 0.030525 for index in range(20)},
+    }
+
+    once = cap_three_level(weights)
+    twice = cap_three_level(once.weights)
+
+    assert once.weights["D"] == pytest.approx(
+        0.0895 * 1.0125 * 0.73 / 0.70875, abs=TOL
+    )
+    assert once.weights["D"] > once.weights["B"]
+    # The second run is not a no-op: it caps D at 9% and moves weight.
+    assert twice.iterations == 1
+    assert twice.weights != once.weights
+    assert twice.weights["D"] == pytest.approx(0.09, abs=TOL)
+    # Both runs are compliant, which is what the rule actually promises.
+    for result in (once, twice):
+        assert respects_cap(result.weights, INDIVIDUAL_CAP, tol=TOL) == []
+        assert (
+            aggregate_within(
+                result.weights, AGGREGATE_THRESHOLD, AGGREGATE_LIMIT, tol=TOL
+            )
+            == []
+        )
 
 
 def test_iterations_count_the_stages_that_moved_weight() -> None:
@@ -523,6 +576,26 @@ def test_an_index_too_concentrated_for_the_ladder_is_infeasible() -> None:
     # 0.10 + 0.09 + 0.08 + 0.07 + 0.06 + 7 * 0.04 = 0.68 of the index.
     with pytest.raises(InfeasibleCapError):
         cap_three_level({f"N{index:02d}": 1.0 / 12 for index in range(12)})
+
+
+def test_a_universe_the_ladder_cannot_fit_is_infeasible_not_unconvergent() -> None:
+    # Found by the property suite.  Twelve companies at 4/51 and six at
+    # 1/102: eighteen companies, so the ladder can hold at most
+    # 0.10 + 0.09 + 0.08 + 0.07 + 0.06 + 13 * 0.04 = 0.92 of the index and
+    # the aggregate condition can never be met.  Unlike the twelve-company
+    # case above, 2f always leaves a company under 4% to receive the
+    # redistribution, so no single sub-stage can tell that the request is
+    # impossible -- the procedure just oscillates between two states, and
+    # the pass guard eventually stops it.
+    #
+    # "Ran 100 passes without settling" sends the caller looking for a
+    # numerical problem.  The real answer is the one the twelve-company
+    # case gets: this universe cannot satisfy this rule.
+    weights = {f"N{index:03d}": 4.0 / 51.0 for index in range(12)}
+    weights.update({f"N{index:03d}": 1.0 / 102.0 for index in range(12, 18)})
+
+    with pytest.raises(InfeasibleCapError, match="0.92"):
+        cap_three_level(weights)
 
 
 def test_malformed_weight_vectors_are_rejected_as_input() -> None:

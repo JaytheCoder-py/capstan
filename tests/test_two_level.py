@@ -110,6 +110,50 @@ def test_redistribution_cascades_onto_a_third_company() -> None:
     assert result.weights == pytest.approx(CASE_C_WEIGHTS, abs=TOL)
 
 
+def test_redistribution_is_pro_rata_and_not_an_equal_split() -> None:
+    # DECISIONS.md section 4.  Rule 4.3 says only that the excess "is
+    # distributed across uncapped companies of the index", so the basis is
+    # ours to choose; this is the case that proves which one was chosen.
+    # It needs *unequal* free companies -- where they are equal, an equal
+    # split and a pro-rata lift agree, and case C above cannot tell them
+    # apart at all.
+    #   input   A 0.40  B 0.20  C 0.14  D 0.10  E 0.09  F 0.07
+    #   Round 1: A -> 0.30 (excess 0.10) and B -> 0.18 (excess 0.02).  The
+    #   0.12 lands on a free mass of 0.40, a lift of 0.52 / 0.40 = 1.3:
+    #     C -> 0.182   <- over y, so a second round follows
+    #     D -> 0.13    E -> 0.117    F -> 0.091
+    #   Round 2: C is capped at 0.18, freeing 0.002 over a free mass of
+    #   0.13 + 0.117 + 0.091 = 0.338, a lift of 0.34 / 0.338 = 170/169.
+    #   Every one of D, E and F is a multiple of 0.013, so the results fall
+    #   out over 13:
+    #     D -> 0.13  * 170/169 = 1.7  / 13
+    #     E -> 0.117 * 170/169 = 1.53 / 13
+    #     F -> 0.091 * 170/169 = 1.19 / 13
+    #   Sum check: 0.66 + (1.7 + 1.53 + 1.19)/13 = 0.66 + 0.34 = 1.00
+    #
+    #   An equal split would hand each free company 0.12 / 4 = 0.03 in
+    #   round 1, leaving C on 0.17 -- under y, so there is no second round
+    #   at all -- and finish A 0.30, B 0.18, C 0.17, D 0.13, E 0.12,
+    #   F 0.10.  The two readings differ by 0.01 of index weight and by a
+    #   whole round.
+    weights = {"A": 0.40, "B": 0.20, "C": 0.14, "D": 0.10, "E": 0.09, "F": 0.07}
+
+    result = cap_two_level(weights, X, Y)
+
+    assert result.weights == pytest.approx(
+        {
+            "A": 0.30,
+            "B": 0.18,
+            "C": 0.18,
+            "D": 1.7 / 13.0,
+            "E": 1.53 / 13.0,
+            "F": 1.19 / 13.0,
+        },
+        abs=TOL,
+    )
+    assert result.iterations == 2
+
+
 def test_capping_a_capped_result_again_changes_nothing() -> None:
     once = cap_two_level(CASE_C_INPUT, X, Y)
     twice = cap_two_level(once.weights, X, Y)

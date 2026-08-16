@@ -98,6 +98,11 @@ def cap_three_level(weights: Mapping[str, float]) -> CapResult:
     """Cap ``weights`` down the rule 4.5 ladder.
 
     The levels are fixed by the rule, so there is nothing to parameterise.
+
+    **Do not re-cap the result until it stops changing.** The output meets
+    both published constraints, but it is not in general a fixpoint of this
+    procedure, and re-running can spin asymptotically — see DECISIONS.md
+    section 12. Cap once and publish what comes back.
     """
     validate_weight_vector(weights)
     if len(weights) * INDIVIDUAL_CAP < 1.0 - EPS:
@@ -123,6 +128,21 @@ def cap_three_level(weights: Mapping[str, float]) -> CapResult:
         if complete:
             break
         if pass_number == MAX_ITERATIONS:
+            # A universe too small for the ladder need not announce itself
+            # by running a sub-stage out of companies to redistribute to:
+            # 2f only caps what is over 4%, so there is usually someone
+            # left under it to receive, and the procedure oscillates
+            # instead.  Diagnose it as what it is before blaming the
+            # arithmetic.
+            capacity = _ladder_capacity(len(weights))
+            if capacity < 1.0 - EPS:
+                raise InfeasibleCapError(
+                    f"the ladder holds one company at each of "
+                    f"{', '.join(f'{level!r}' for level in LADDER_LEVELS)} and "
+                    f"the remaining {len(weights) - len(LADDER_LEVELS)} at "
+                    f"{TAIL_LEVEL!r}, which is at most {capacity!r} of the "
+                    "index and short of 1.0"
+                )
             raise ConvergenceError(
                 f"three-level capping ran {MAX_ITERATIONS} passes of stage 2 "
                 "without meeting the 10% individual cap and the 5%/40% "
@@ -135,6 +155,20 @@ def cap_three_level(weights: Mapping[str, float]) -> CapResult:
         iterations=moves,
         trace=trace,
     )
+
+
+def _ladder_capacity(count: int) -> float:
+    """Return the most of the index a fully applied ladder can hold.
+
+    One company at each of 10, 9, 8, 7 and 6 per cent, and every company
+    below them at 4 per cent.  Below 1.0 the aggregate condition is
+    unreachable however the weights are arranged, which needs 20 companies.
+
+    This is not checked up front: the ladder only runs to 2f when the
+    aggregate condition is breached, and a small index that never breaches
+    it is capped perfectly well.
+    """
+    return sum(LADDER_LEVELS) + TAIL_LEVEL * max(count - len(LADDER_LEVELS), 0)
 
 
 def _run_stage_one(

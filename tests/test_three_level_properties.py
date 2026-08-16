@@ -11,10 +11,17 @@ nothing over the 5% threshold, so the aggregate condition is satisfied
 before stage 2b and every later stage goes untested.  Raising each mass to
 a power drawn from 1 to 14 gives the range measured below.
 
-Measured over 4,000 vectors from this strategy (2026-08-17): 5.9% were
-refused as infeasible, 45% reached stage 2f, 30% needed stage 3 to repeat
-stage 2 — the pass count ran to 8 — and no result violated either
-published constraint.
+Measured over 4,000 vectors from this strategy (2026-08-17): about 6% were
+refused as infeasible, about 48% reached stage 2f, about 26% needed stage 3
+to repeat stage 2 — the pass count ran to 8 against a guard of 100 — no run
+failed to converge, and no result violated either published constraint.
+(The percentages move a point or two with the seed; the shape does not.)
+
+There is no idempotence property here, unlike rules 4.3 and 4.4.  Rule
+4.5's output is not in general a fixpoint of rule 4.5, and that is the
+guide's behaviour rather than a defect — see DECISIONS.md section 12 and
+``test_re_running_preserves_both_published_constraints`` below, which
+asserts what re-running does guarantee.
 
 Infeasibility is not a failure here.  The ladder pins the top five
 companies and then drives everything below them to 4%, so a universe with
@@ -23,7 +30,7 @@ many compliant weight vectors exist on paper.  Each property below skips
 those draws; ``test_three_level.py`` pins the two ways they arise.
 """
 
-from hypothesis import given, settings
+from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 from capstan.errors import InfeasibleCapError
@@ -65,6 +72,19 @@ def concentrated_weights(draw: st.DrawFn) -> dict[str, float]:
 
 
 CASES = concentrated_weights()
+
+#: The worked case from DECISIONS.md section 12: capping this leaves the
+#: second largest company above the 9% the ladder gave that position, so
+#: the result is compliant but is not a fixpoint of the procedure.  Fed to
+#: the re-run property as an ``@example`` because the strategy above only
+#: wanders into that region about once in a thousand draws.
+NOT_A_FIXPOINT = {
+    "A": 0.10,
+    "B": 0.10,
+    "C": 0.10,
+    "D": 0.0895,
+    **{f"T{index:02d}": 0.030525 for index in range(20)},
+}
 
 
 def _cap(weights: dict[str, float]) -> CapResult | None:
@@ -115,19 +135,41 @@ def test_factors_reproduce_the_weights_under_renormalisation(
 
 @settings(max_examples=200, deadline=None)
 @given(CASES)
-def test_capping_is_idempotent(weights: dict[str, float]) -> None:
-    # A compliant index passes the check after stage 2b, and every ladder
-    # position it pins on the way there is pinned where it already stands,
-    # which moves no weight at all -- so the second run is bit-for-bit
-    # identical rather than merely close.
+@example(NOT_A_FIXPOINT)
+def test_re_running_preserves_both_published_constraints(
+    weights: dict[str, float],
+) -> None:
+    """Capping an already-capped index leaves it compliant.
+
+    This is deliberately *not* an idempotence property.  Rule 4.5's output
+    need not be a fixpoint of rule 4.5 — ranks are read once per pass, so a
+    sub-stage's redistribution can lift a company above the level the
+    ladder applied to the position above it, and the pass still exits
+    because both published constraints hold.  DECISIONS.md section 12 has
+    the worked case, which is pinned as a unit test and supplied to this
+    property as ``@example`` so the region is always covered.
+
+    Measured (2026-08-17): re-running moved weight on 3 of 3,803 vectors
+    from the strategy above — which is why an idempotence assertion here
+    survived review — and on 168 of 3,299 drawn from the shape that
+    provokes it, with a worst drift of 3.8e-3 of index weight.  Those spins
+    do settle: a median of 10 further re-runs reaches a bit-for-bit
+    fixpoint, and none of the 168 needed more than 11.  What holds after
+    every one of them is compliance, which is what the rule promises and
+    what this asserts.
+    """
     once = _cap(weights)
     if once is None:
         return
     twice = cap_three_level(once.weights)
 
-    assert twice.iterations == 0
-    assert twice.weights == once.weights
-    assert all(factor == 1.0 for factor in twice.factors.values())
+    assert sums_to_one(twice.weights, tol=len(weights) * EPS) == []
+    assert respects_cap(twice.weights, INDIVIDUAL_CAP, tol=EPS) == []
+    assert (
+        aggregate_within(twice.weights, AGGREGATE_THRESHOLD, AGGREGATE_LIMIT, tol=EPS)
+        == []
+    )
+    assert factors_valid(twice.factors) == []
 
 
 @settings(max_examples=200, deadline=None)

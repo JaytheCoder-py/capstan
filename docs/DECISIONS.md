@@ -90,15 +90,29 @@ stated explicitly in the guide).
 distributed across uncapped companies of the index"), which names the
 recipients but not the basis.
 
-**Pinning tests:**
-`tests/test_two_level.py::test_largest_company_takes_x_and_the_rest_take_y`
-— A and B are capped together, freeing 0.12 across four equal 0.10 names;
-pro-rata puts each on 0.13, whereas an equal split of the excess would put
-each on 0.13 as well, so the discriminating case is
-`tests/test_two_level.py::test_redistribution_cascades_onto_a_third_company`,
-where the free companies are unequal (0.16 against three at 0.08): pro-rata
-lifts them all by 1.3 to 0.208 and 0.104, while an equal split would give
-0.19 and 0.11.
+**Pinning test:**
+`tests/test_two_level.py::test_redistribution_is_pro_rata_and_not_an_equal_split`
+— input A 0.40, B 0.20, C 0.14, D 0.10, E 0.09, F 0.07 at 30/18. Pro-rata
+lifts the free companies by 1.3, which carries C to 0.182 and forces a
+second round; an equal split hands each of them 0.03, leaves C on 0.17,
+and stops after one. The final vectors differ by 0.01 of index weight and
+by a whole round.
+
+The case has to have *unequal* free companies. Where they are equal the
+two bases agree, and the two worked cases that look like they discriminate
+do not: seeding an equal split leaves both
+`::test_largest_company_takes_x_and_the_rest_take_y` and
+`::test_redistribution_cascades_onto_a_third_company` passing, the latter
+because C is pinned at y in the second round either way and the equal
+D/E/F then absorb the same remainder. An earlier version of this entry
+claimed the cascade case as the discriminator; it was wrong, and the
+worked case above was added to replace it.
+
+Two further tests do catch an equal split, and did so before this entry
+was corrected:
+`tests/test_two_level.py::test_trace_records_one_line_per_round_naming_each_level_applied`
+asserts `redistributed 0.028` for case C's second round, where an equal
+split moves 0.01, and
 `tests/test_two_level_properties.py::test_capped_weights_satisfy_every_postcondition`
 asserts `proportions_preserved` over generated vectors, which fails for any
 redistribution that is not a common multiplier.
@@ -294,3 +308,60 @@ of breached ones only.
 — two companies enter at exactly 10% and the companies over 5% total 35%,
 inside the limit; 2b still caps the second to 9%. Under the gated reading
 the vector would come back untouched.
+
+## 12. Rule 4.5's output need not be a fixpoint of rule 4.5
+
+**Ambiguity:** none — this entry records a *consequence* of §8 and §10 that
+is surprising enough to be mistaken for a defect and "fixed" into
+guide-divergence later.
+
+**The behaviour:** capping an index under rule 4.5 and then capping the
+result again can move weight. Worked case (24 companies): A, B, C at 0.10,
+D at 0.0895, twenty names at 0.030525.
+
+* 2a pins A at 10%. 2b caps B to 9%, freeing 0.01 over a free mass of
+  0.80 — a lift of 1.0125 that takes C to 0.10125 and D to 0.09061875.
+* C is over the 10% cap, so the ladder advances. 2c caps C to 8%, freeing
+  0.02125 over a free mass of 0.70875, a lift of 0.73/0.70875 that takes
+  **D to 0.09333571**.
+* Nothing is over 10% and the companies over 5% total 0.363336, so the
+  pass exits — leaving D, which is now the *second largest* company, above
+  the 9% the ladder gives that position. D was at rank 4 when the ranking
+  was read, and ranks are read once per pass (§8).
+
+Re-running caps D at 9%, whose redistribution lifts the next company just
+over 9% in turn: the second largest goes 0.093336 → 0.090372 → 0.090041 →
+0.090005 → … Convergence is asymptotic, though it does terminate in float:
+a median of 10 further re-runs reaches a bit-for-bit fixpoint, and none of
+168 measured cases needed more than 11.
+
+**Choice:** leave the engine alone and document it. Guide fidelity is the
+stronger constraint; the alternative is to keep re-running until stable,
+which no stage of rule 4.5 asks for and which would silently cap companies
+the published procedure leaves alone. Every intermediate vector in that
+chain already satisfies both published constraints, so there is nothing
+wrong with the one the guide's procedure returns — it is simply not the
+same vector as the limit of re-applying it.
+
+**Consequence for callers:** cap once and publish the result. Do not loop
+to stability. `cap_three_level`'s docstring carries the warning.
+
+**Frequency:** 3 of 3,803 vectors from the property suite's strategy, and
+168 of 3,299 drawn from the shape that provokes it, with a worst drift of
+3.8e-3 of index weight.
+
+**Citation:** guide v5.2 rule 4.5 stages 2a-2f and 3, which define the exit
+condition in terms of the aggregate only and never in terms of the
+procedure's own stability.
+
+**Pinning tests:**
+`tests/test_three_level.py::test_the_result_need_not_be_a_fixpoint_of_the_procedure`
+— the worked case above, asserting that the second run moves weight, that
+D lands on 9%, and that both runs are compliant. It fails if anyone makes
+the engine loop to stability.
+`tests/test_three_level_properties.py::test_re_running_preserves_both_published_constraints`
+replaces the idempotence property rules 4.3 and 4.4 carry, and takes the
+worked case as an `@example` because the strategy only wanders into that
+region about once in a thousand draws. An idempotence assertion stood here
+until review: it was false, and passed only because the strategy so rarely
+reached the region.

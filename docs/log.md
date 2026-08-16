@@ -175,3 +175,63 @@ trace now truncates its name list like the new engines, pinned by
 `test_trace_line_stays_readable_when_a_whole_index_is_capped`.
 
 198 tests pass in 20s; `ruff check .` and `mypy --strict` clean.
+
+## 2026-08-17 — Task 4 review fixes
+
+Two Important findings from review, plus a third the fix work surfaced.
+
+**1. Rule 4.5's output is not a fixpoint of rule 4.5, and the property
+suite claimed it was.** Verified the reviewer's 24-name counterexample
+exactly (A, B, C at 0.10, D at 0.0895, twenty at 0.030525): 2c's
+redistribution lifts D — read as rank 4 at the top of the pass — to
+0.09333571, above the 9% the ladder gave rank 2, and the pass exits because
+both published constraints hold. Re-running caps D and lifts the next
+company just over 9% in turn: 0.093336 → 0.090372 → 0.090041 → 0.090005 →
+…, asymptotic. The controller ruled guide-fidelity over idempotence, so the
+engine is unchanged; instead §12 of DECISIONS records the behaviour with
+the worked case, `test_the_result_need_not_be_a_fixpoint_of_the_procedure`
+pins it (verified: it fails if the engine is made to loop to stability),
+the false idempotence property is replaced by
+`test_re_running_preserves_both_published_constraints` carrying the
+counterexample as an `@example`, and `cap_three_level`'s docstring warns
+consumers not to re-cap until stable.
+
+Measured: re-running moved weight on 3 of 3,803 vectors from the property
+strategy — the assertion passed review because the region is that rare —
+and on 168 of 3,299 from the shape that provokes it, worst drift 3.8e-3.
+Those spins do settle in float: median 10 further re-runs, max 11 of 168.
+
+**2. DECISIONS §4 named a test that does not discriminate.** Confirmed by
+re-implementing rule 4.3 with an equal split: on case C it returns a final
+vector identical to pro-rata (difference 0.0), because the free companies
+D/E/F are equal and absorb the same remainder either way. Seeding the equal
+split leaves both worked cases §4 cited passing. Rewrote §4 to name what
+does catch it — the trace assertion on `redistributed 0.028`, and
+`proportions_preserved` in the property suite — and added
+`test_redistribution_is_pro_rata_and_not_an_equal_split`, a worked case
+with *unequal* free companies (A 0.40, B 0.20, C 0.14, D 0.10, E 0.09,
+F 0.07) whose final vectors differ by 0.01 of index weight and by a whole
+round. Verified it fails under the seeded equal split.
+
+**3. Found while fixing: an infeasible universe reported as a numerical
+failure.** Seeding defect 1 put a new region into Hypothesis's example
+database, and the restored engine then failed on it: eighteen companies,
+twelve at 4/51 and six at 1/102. Eighteen companies give the ladder a
+capacity of 0.10+0.09+0.08+0.07+0.06+13×0.04 = **0.92**, so the aggregate
+condition is unreachable however the weights fall — but unlike the
+twelve-company case, 2f always leaves someone under 4% to receive the
+redistribution, so no sub-stage runs out of recipients. The procedure
+oscillates with period 2 until the pass guard stops it, and reported
+`ConvergenceError` — "ran 100 passes without settling", which sends the
+caller to look at the arithmetic instead of at the universe. Now the guard
+asks whether the ladder could ever have fitted (a static function of the
+company count) and raises `InfeasibleCapError` with the capacity when it
+could not. Capacity is deliberately *not* checked up front: a small index
+that never breaches the 40% condition is capped perfectly well.
+
+Measured after the fix: 20,000 vectors of 10–60 companies gave 16,076
+capped, 3,924 refused as infeasible and **0 convergence failures**; and
+3,000 vectors produced results identical to the pre-fix engine in
+3,000 cases, so the change is purely diagnostic.
+
+201 tests pass in 17s; `ruff check .` and `mypy --strict` clean.
