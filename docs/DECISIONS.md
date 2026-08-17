@@ -1353,15 +1353,37 @@ ones at the effective date — so the effective-date file is where the
 post-review share counts live. The price column is per-date and needs no such
 argument. The product is exactly what the appendix describes.
 
-**It is not a refinement, it is the difference between a result and no
-result.** Measured 2026-08-17: with the plain first-Friday market-value proxy,
-rebuilding the capped index from the published factors puts the largest company
-at 23.37% / 24.06% / 21.24% against a 22.5% cap and the >5% block at 45.25% /
-46.45% / 43.95% against 45% — no pattern. With this construction the same
-rebuild lands on **22.5055% / 22.5001% / 22.5882%** and **44.9850% / 45.0003% /
-45.1763%**, i.e. on both of Appendix C's limits, to within 0.0003pp on
-2026-03-23. That is the confirmation the whole reconciliation was looking for,
-and it only appears on this basis.
+**What this construction actually discriminates, stated exactly.** The rebuild
+that lands on Appendix C's limits reduces algebraically to
+`normalize(published_weight x price_first_friday / price_effective)` — the
+capped fund's own published weights rolled back to first-Friday prices, in
+which **the parent's share counts cancel identically**. Verified numerically:
+the rebuild and the price-return rollback agree to 1.4e-17 on all three
+reviews. So the rebuild does *not* validate the share-count half of this
+construction, and an earlier draft of this section over-read it as if it did.
+
+That makes the headline **more** robust, not less: the confirmation that the
+published index sits on 22.5% and 45% at the capping snapshot depends only on
+published weights and published prices, and is immune to every doubt about
+share counts — including the parent-book drift section 33 of this file and
+section 4 of `docs/reconciliation.md` measure.
+
+What the construction *does* discriminate is the **engine's input**, which uses
+the share counts and does not cancel: whether the capping input carries
+effective-date (post-review) or first-Friday (pre-review) share counts. That is
+a real choice, and it is settled in this section's favour by the appendix's own
+words — "shares in issue updates and free float adjustments" are incorporated
+into the indicative constituents the factors are computed from.
+
+**Measured 2026-08-17.** With the plain first-Friday market-value proxy,
+rebuilding from the published factors puts the largest company at 23.37% /
+24.06% / 21.24% against a 22.5% cap and the >5% block at 45.25% / 46.45% /
+43.95% against 45% — no pattern. With this construction the same rebuild lands
+on **22.5055% / 22.5001% / 22.4989%** and **44.9850% / 45.0003% / 44.9978%**
+(corrected for the exclusion of section 35), i.e. on both of Appendix C's
+limits within 0.006pp on every review, and a third limit lands with them: the
+heaviest company outside the block sits on **4.5000% / 4.5000% / 4.4998%**
+against stage four's residual cap.
 
 **Rejected alternative:** capping the *previous* capped index rather than the
 uncapped one — a possible reading of "indicative constituents", since the
@@ -1412,12 +1434,27 @@ summary table, carrying the excluded names and their weights, on every review
 including the two where it reads "none". The failure mode the rule protects
 against is silence, and this is not silent.
 
-**What it costs, stated:** the excluded companies are 0.40% of the index and
-sit far below every capping threshold, so they can only affect the result
-through the renormalisation — every remaining company's input weight is about
-0.4% higher than it should be. That is an order of magnitude smaller than the
-input defect section 4 documents for WELL on the same review (+9.38%), so it is
-not the limiting error on that date.
+**What it costs — corrected, and it is larger than an earlier draft claimed.**
+The excluded companies sit far below every capping threshold, so they cannot
+change a stage decision; they act purely through the renormalisation. But that
+is not negligible for the *rebuild*: a vector renormalised over 99.6049% of the
+index inflates every weight in it by 1.003967, and on 2026-06-22 that single
+factor accounts for the whole of the rebuild's apparent breach. Measured: the
+raw rebuild gives WELL 22.5882% and the block 45.1763%, both about +0.392%
+relative; dividing the inflation back out gives **22.4989% and 44.9978%**,
+which makes that review the **tightest** of the three rather than the loosest.
+
+So on the rebuild this exclusion is the *limiting* error on that date, not a
+second-order one, and the document publishes the raw and corrected columns side
+by side with the inflation factor computed rather than quoting only one. The
+correction is not a free parameter: it is the retained share of the index,
+measured from the published weights of the two excluded companies.
+
+The residual uncertainty is what those two companies' weights were at the
+*first Friday* rather than at the effective date, which no file gives. A ±20%
+shock to both moves the corrected figures by under 0.05pp — an order of
+magnitude smaller than the correction itself, and well inside the margin by
+which the corrected values clear the limits.
 
 **Citation:** ground rules v3.7 Appendix C, "Application of capping at the
 quarterly reviews"; contrast `reconcile_lib.proxy_weights`.

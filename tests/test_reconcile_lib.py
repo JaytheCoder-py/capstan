@@ -25,10 +25,12 @@ from reconcile_lib import (
     engine_anchor,
     factor_rows,
     first_friday,
+    group_agreement,
     implied_ratios,
     individual_standings,
     market_value_weights,
     mass_weighted_anchor,
+    normalised_by_median,
     placeholder_share,
     predicted_weights,
     price_disagreements,
@@ -36,6 +38,7 @@ from reconcile_lib import (
     proxy_weights,
     quantities,
     relative_return_for_weight,
+    rescaled,
     separation,
     shares_at_prices,
     significant_figures_agreed,
@@ -721,3 +724,67 @@ def test_the_weight_and_factor_comparisons_are_the_same_measurement() -> None:
         assert significant_figures_agreed(
             predicted[name], actual[name]
         ) == significant_figures_agreed(factors[name], ratios[name] / anchor)
+
+
+# --- shared-factor agreement and scale-free comparison ----------------------
+
+
+def test_group_agreement_measures_whether_a_group_shares_one_factor() -> None:
+    """A proportional cap gives every member of a group the *same* factor.
+
+    So the question "did these companies get one scaling?" is answered by the
+    pairwise agreement of their published factors, and it has to be computed --
+    typing a figure count read off a table is how a claim outruns its evidence.
+    The worst pair says whether the group is really one group; the best pair
+    says which members do share, and names them.
+    """
+    values = {"W": 0.9578, "P": 0.9082, "V": 0.8731260, "E": 0.8730993}
+    result = group_agreement(values, ["W", "P", "V", "E"])
+
+    assert result.minimum == significant_figures_agreed(0.9578, 0.8730993)
+    assert result.best_pair == ("V", "E")
+    assert result.maximum == significant_figures_agreed(0.8731260, 0.8730993)
+
+
+def test_group_agreement_needs_at_least_two_members() -> None:
+    """One company cannot share a factor with anything."""
+    with pytest.raises(ReconciliationError, match="two"):
+        group_agreement({"A": 1.0}, ["A"])
+
+
+def test_normalised_by_median_makes_two_factor_vectors_comparable() -> None:
+    """Implied factors are only defined up to scale, so compare on one scale.
+
+    Dividing each vector by its own median over the shared names removes the
+    scale without fitting anything to the comparison: the median is a location
+    estimator for a spike with a tail (DECISIONS.md §32), and both sides get
+    the same treatment.
+    """
+    values = {"A": 2.0, "B": 4.0, "C": 6.0}
+    assert normalised_by_median(values, ["A", "B", "C"]) == {
+        "A": pytest.approx(0.5),
+        "B": pytest.approx(1.0),
+        "C": pytest.approx(1.5),
+    }
+
+
+def test_normalised_by_median_rejects_a_non_positive_centre() -> None:
+    with pytest.raises(ReconciliationError, match="positive"):
+        normalised_by_median({"A": 0.0}, ["A"])
+
+
+def test_rescaled_undoes_a_renormalisation_over_a_reduced_name_set() -> None:
+    """Weights normalised over a subset overstate every member.
+
+    A vector renormalised over the names that could be priced sums to 1 even
+    though the index does not, so every weight in it is inflated by exactly
+    ``1 / retained``.  Multiplying back by ``retained`` puts the vector on the
+    whole index's scale, which is the scale Appendix C's limits are written
+    against.
+    """
+    assert rescaled({"A": 0.6, "B": 0.4}, 0.99) == {
+        "A": pytest.approx(0.594),
+        "B": pytest.approx(0.396),
+    }
+    with pytest.raises(ReconciliationError, match="positive"):
+        rescaled({"A": 1.0}, 0.0)

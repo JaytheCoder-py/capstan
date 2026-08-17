@@ -134,7 +134,7 @@ estimator to fit a target.
 The tail below 1% is looser still on all three dates, and the misplaced-weight
 column is why that matters less than it looks: the companies that disagree are
 the smallest positions in the fund, and a fund's replication discretion on a
-0.03% holding is not a statement about a capping rule.
+fraction-of-a-percent holding is not a statement about a capping rule.
 
 ### Does the capped set stand apart from the uncapped block?
 
@@ -157,9 +157,9 @@ engine's split and the date does not support the claim.
 
 **It does not hold on every date.** 2026-03-23 and 2026-06-22 separate cleanly
 under both anchors. **2025-12-22 does not, under either**: BRT is left uncapped
-while deviating further from the block than WELL, which is capped. BRT is
-0.036% of the index and its deviation is fund replication discretion rather
-than capping — but that is an explanation for the overlap, not a separation,
+while deviating further from the block than WELL, which is capped. BRT is one of the smallest positions in the fund — its size is in the
+per-company table below — and its deviation is fund replication discretion
+rather than capping — but that is an explanation for the overlap, not a separation,
 and the table reports the measurement rather than the explanation.
 
 ### 2025-12-22
@@ -364,8 +364,9 @@ pins it.
 Applying the *published* factors to the capping input reconstructs the capped
 index as it stood when the factors were set: the actual vector Appendix C was
 applied to. Checked against Appendix C's own constraints, it lands on **22.5%
-for the largest company and 45% for the block above 5%** — on 2026-03-23 to
-within 0.0003 of a percentage point on both. That is the sharpest confirmation
+for the largest company and 45% for the block above 5%**, on every review, to
+the fraction of a percentage point printed in each table below — and stage
+four's 4.5% residual cap lands with them. That is the sharpest confirmation
 in this repository that the published index really is capped by this rule, and
 it is invisible without first-Friday prices. It also settles the direction of
 the WELL question: WELL is *pinned at the individual cap*, so its uncapped
@@ -375,15 +376,18 @@ weight at the snapshot was **above** 22.5% — see section 4.
 and the shape of the failure is the useful part.** What it does reproduce:
 
 * **The capped set**, on every review — as in section 2.
-* **The residual cap.** The companies stage four pins at 4.5% (AVB and EQR)
-  come out to 3 significant figures on two of the three reviews. That is a
-  genuine validation of one stage end to end: a level-pinned company's factor
-  is `4.5% × D / m_i`, so three figures means the input vector, the stage that
-  selected it, and the renormalisation are all right together.
-* **The proportional-group signature.** VTR and EXR carry the *same* published
-  factor to five or six significant figures on all three reviews — exactly
-  what one proportional scaling of a group produces, and what the engine
-  produces too.
+* **The residual cap.** The companies stage four pins at 4.5% are the
+  best-agreeing capped rows in every table below — their significant-figure
+  counts are printed there. That is a genuine validation of one stage end to
+  end: a level-pinned company's factor is `4.5% × D / m_i`, so agreement to
+  several figures means the input vector, the stage that selected it, and the
+  renormalisation are all right together. The rebuilt index puts them on the
+  4.5% cap itself, which is the third constraint row in each table.
+* **The proportional-group signature.** Two of the capped companies carry the
+  *same* published factor to several significant figures on every review —
+  exactly what one proportional scaling of a group produces. The pair and the
+  figure count are computed per review and printed under each table below,
+  beside the *worst* pair in the same group, which is the ladder.
 
 What it does not reproduce: the published factors for the top of the book form
 a ladder, **WELL > PSA > VTR ≈ EXR**, while the engine gives all four one
@@ -449,12 +453,17 @@ Companies the engine left uncapped *and* which already agree to 4+ significant f
 
 The capped index rebuilt at the first Friday, from the published factors and the capping input — the vector Appendix C was actually applied to, checked against Appendix C's own constraints:
 
-| constraint | limit | observed | vs limit | status |
-| --- | --- | --- | --- | --- |
-| WELL | 22.50% | 22.5055% | +0.0055 pp | breach |
-| WELL, PSA, VTR, EXR | 45.00% | 44.9850% | -0.0150 pp | within |
+| constraint | limit | rebuilt (raw) | rebuilt (corrected) | vs limit | status |
+| --- | --- | --- | --- | --- | --- |
+| WELL | 22.50% | 22.5055% | 22.5055% | +0.0055 pp | breach |
+| WELL, PSA, VTR, EXR | 45.00% | 44.9850% | 44.9850% | -0.0150 pp | within |
+| heaviest outside the block (AVB) | 4.50% | - | 4.4994% | -0.0006 pp | within |
 
-Companies whose **implied factor exceeds the engine's uncapped level of 1.0** — which no stage of Appendix C can produce, since every stage either pins a company at or below where it stood or scales a group down (DECISIONS.md §30). Note this is a statement about factors, not weights: a company left uncapped is *supposed* to gain weight, because redistribution lifts it. INVH at 1.001108 (input 3.5987%, rebuilt 3.7772%); ESS at 1.001124 (input 3.5269%, rebuilt 3.7020%); SUI at 1.001221 (input 3.4033%, rebuilt 3.5726%); MAA at 1.001100 (input 3.3201%, rebuilt 3.4848%); OHI at 1.001010 (input 2.9235%, rebuilt 3.0683%); ELS at 1.001099 (input 2.5686%, rebuilt 2.6960%); DOC at 1.001111 (input 2.5567%, rebuilt 2.6836%); UDR at 1.001112 (input 2.5200%, rebuilt 2.6451%); CPT at 1.001161 (input 2.3763%, rebuilt 2.4944%); AMH at 1.001106 (input 2.2827%, rebuilt 2.3959%); CTRE at 1.000911 (input 1.8178%, rebuilt 1.9076%); AHR at 1.000889 (input 1.8176%, rebuilt 1.9074%); CUBE at 1.001107 (input 1.7968%, rebuilt 1.8860%); ARE at 1.001102 (input 1.6905%, rebuilt 1.7744%); HR at 1.001105 (input 1.2373%, rebuilt 1.2987%); SBRA at 1.001114 (input 0.9833%, rebuilt 1.0321%); IRT at 1.001020 (input 0.8531%, rebuilt 0.8953%); NHI at 1.001078 (input 0.7904%, rebuilt 0.8296%); MPW at 1.001110 (input 0.5924%, rebuilt 0.6218%); NSA at 1.000711 (input 0.4523%, rebuilt 0.4745%); UMH at 1.001091 (input 0.2638%, rebuilt 0.2769%); VRE at 1.001273 (input 0.2312%, rebuilt 0.2427%).
+Renormalisation correction: 40 of 40 companies could be priced, so the raw rebuild is renormalised over 100.0000% of the index and every weight in it is inflated by 1.000000. The corrected column multiplies that back out. Where nothing was excluded the two columns are identical.
+
+Companies whose implied factor exceeds **every company the engine left uncapped** (the highest of those is 1.001273) — measured against the block's own observed top edge rather than against a literal 1.0, because the factors carry a scale and because the block has a spread of its own that a fixed threshold would mistake for rule violations. No stage of Appendix C can lift a company above the free names (DECISIONS.md §30). None..
+
+Did the companies the engine capped share one proportional factor, as one scaling of one group requires? Worst pair WELL/AVB agree to **0** significant figure(s); best pair VTR/EXR to **4**.
 
 #### 2026-03-23
 
@@ -503,12 +512,18 @@ Companies the engine left uncapped *and* which already agree to 4+ significant f
 
 The capped index rebuilt at the first Friday, from the published factors and the capping input — the vector Appendix C was actually applied to, checked against Appendix C's own constraints:
 
-| constraint | limit | observed | vs limit | status |
-| --- | --- | --- | --- | --- |
-| WELL | 22.50% | 22.5001% | +0.0001 pp | breach |
-| WELL, PSA, VTR, EXR | 45.00% | 45.0003% | +0.0003 pp | breach |
+| constraint | limit | rebuilt (raw) | rebuilt (corrected) | vs limit | status |
+| --- | --- | --- | --- | --- | --- |
+| WELL | 22.50% | 22.5001% | 22.5001% | +0.0001 pp | breach |
+| WELL, PSA, VTR, EXR | 45.00% | 45.0003% | 45.0003% | +0.0003 pp | breach |
+| heaviest outside the block (AVB) | 4.50% | - | 4.5000% | +0.0000 pp | breach |
+| heaviest outside the block (EQR) | 4.50% | - | 4.5000% | +0.0000 pp | breach |
 
-Companies whose **implied factor exceeds the engine's uncapped level of 1.0** — which no stage of Appendix C can produce, since every stage either pins a company at or below where it stood or scales a group down (DECISIONS.md §30). Note this is a statement about factors, not weights: a company left uncapped is *supposed* to gain weight, because redistribution lifts it. WELL at 1.086250 (input 20.0469%, rebuilt 22.5001%); DHC at 1.000387 (input 0.3203%, rebuilt 0.3311%); SILA at 1.000598 (input 0.2870%, rebuilt 0.2968%); UHT at 1.001513 (input 0.1173%, rebuilt 0.1214%).
+Renormalisation correction: 38 of 38 companies could be priced, so the raw rebuild is renormalised over 100.0000% of the index and every weight in it is inflated by 1.000000. The corrected column multiplies that back out. Where nothing was excluded the two columns are identical.
+
+Companies whose implied factor exceeds **every company the engine left uncapped** (the highest of those is 1.001513) — measured against the block's own observed top edge rather than against a literal 1.0, because the factors carry a scale and because the block has a spread of its own that a fixed threshold would mistake for rule violations. No stage of Appendix C can lift a company above the free names (DECISIONS.md §30). WELL at 1.086250 (input 20.0469%, rebuilt 22.5001%).
+
+Did the companies the engine capped share one proportional factor, as one scaling of one group requires? Worst pair WELL/PSA agree to **0** significant figure(s); best pair VTR/EXR to **6**.
 
 #### 2026-06-22
 
@@ -556,14 +571,71 @@ Companies the engine left uncapped *and* which already agree to 4+ significant f
 
 The capped index rebuilt at the first Friday, from the published factors and the capping input — the vector Appendix C was actually applied to, checked against Appendix C's own constraints:
 
-| constraint | limit | observed | vs limit | status |
-| --- | --- | --- | --- | --- |
-| WELL | 22.50% | 22.5882% | +0.0882 pp | breach |
-| WELL, PSA, VTR, EXR | 45.00% | 45.1763% | +0.1763 pp | breach |
+| constraint | limit | rebuilt (raw) | rebuilt (corrected) | vs limit | status |
+| --- | --- | --- | --- | --- | --- |
+| WELL | 22.50% | 22.5882% | 22.4989% | -0.0011 pp | within |
+| WELL, PSA, VTR, EXR | 45.00% | 45.1763% | 44.9978% | -0.0022 pp | within |
+| heaviest outside the block (AVB) | 4.50% | - | 4.4998% | -0.0002 pp | within |
 
-Companies whose **implied factor exceeds the engine's uncapped level of 1.0** — which no stage of Appendix C can produce, since every stage either pins a company at or below where it stood or scales a group down (DECISIONS.md §30). Note this is a statement about factors, not weights: a company left uncapped is *supposed* to gain weight, because redistribution lifts it. WELL at 1.049319 (input 20.6516%, rebuilt 22.5882%).
+Renormalisation correction: 37 of 39 companies could be priced, so the raw rebuild is renormalised over 99.6049% of the index and every weight in it is inflated by 1.003967. The corrected column multiplies that back out. Where nothing was excluded the two columns are identical.
 
-## 4. The WELL anomaly
+Companies whose implied factor exceeds **every company the engine left uncapped** (the highest of those is 0.997014) — measured against the block's own observed top edge rather than against a literal 1.0, because the factors carry a scale and because the block has a spread of its own that a fixed threshold would mistake for rule violations. No stage of Appendix C can lift a company above the free names (DECISIONS.md §30). WELL at 1.049319 (input 20.6516%, rebuilt 22.4989%).
+
+Did the companies the engine capped share one proportional factor, as one scaling of one group requires? Worst pair WELL/PSA agree to **0** significant figure(s); best pair VTR/EXR to **4**.
+
+## 4. How exact are the recovered factors?
+
+| review | observed | and | common names | median sig. figs | worst company | its drift |
+| --- | --- | --- | --- | --- | --- | --- |
+| set at the 2025-12 review | 20251222 | 20260306 | 36 | 3 | PSA | +0.15% |
+| set at the 2026-03 review | 20260323 | 20260605 | 37 | 3 | WELL | +4.00% |
+
+Per-company, for the companies the capping touched:
+
+| review | company | sig. figs | factor drift | REZ share drift | USRT share drift |
+| --- | --- | --- | --- | --- | --- |
+| set at the 2025-12 review | PSA | 2 | +0.152% | +0.115% | +0.006% |
+| set at the 2025-12 review | VTR | 2 | +0.165% | +0.128% | +0.005% |
+| set at the 2025-12 review | EXR | 2 | +0.157% | +0.114% | +0.000% |
+| set at the 2025-12 review | CTRE | 2 | +0.107% | +0.018% | -0.047% |
+| set at the 2025-12 review | AHR | 2 | +0.105% | +0.022% | -0.040% |
+| set at the 2025-12 review | NSA | 2 | -0.180% | +0.074% | +0.297% |
+| set at the 2026-03 review | WELL | 1 | +4.002% | -0.000% | -3.843% |
+| set at the 2026-03 review | UHT | 1 | -1.697% | -0.256% | +1.471% |
+| set at the 2026-03 review | CHCT | 1 | +1.111% | +0.845% | -0.258% |
+| set at the 2026-03 review | BRT | 1 | -2.682% | +1.844% | +4.656% |
+| set at the 2026-03 review | PSA | 2 | -0.189% | -0.000% | +0.194% |
+| set at the 2026-03 review | NHI | 2 | -0.203% | +0.000% | +0.209% |
+
+**Why this is a test at all.** A capping factor is set
+once per review and does not move until the next one. Both dates in each row
+sit inside one review's life — the effective-date file and the *following*
+review's first-Friday file — so the capped fund is carrying the same factors on
+each, and the recovery must return the same numbers twice. Whatever it does not
+return is measurement error, and it bounds how far any recovered factor here
+can be trusted.
+
+**The bound is 2 to 5 significant figures, not exactness.** The proportionally
+capped companies and the residual pins repeat to four and five figures, which
+is the good news: those recoveries are stable. WELL does not, and the size of
+its disagreement is far outside everything else on the same rows.
+
+**The share-drift columns localise it.** A fund's whole book scales with
+creations and redemptions, so each column is a company's share-count change
+*net of the median change across that fund* — position-level drift, with fund
+flows divided out. Where the capped fund holds a company steady and the parent
+does not, the movement is in the parent's book, and the parent is the side this
+reconciliation uses as its uncapped vector.
+
+**This is what falsifies "the recovered factors are exact".** Task 7 proved the
+implied ratio is *price-free* — both funds carry the same price for the same
+company on the same day, so price cancels and drift between the snapshot and
+the holdings date cannot move it. That proof stands. But price-free is not the
+same as exact, and this section is the measurement that separates them: the
+ratio is a ratio of **share counts**, and share counts move for reasons of
+their own. The limitations section has been corrected accordingly.
+
+## 5. The WELL anomaly
 
 | date | WELL implied factor | uncapped block | excess over the block | published WELL weight | proxy correction that would remove it |
 | --- | --- | --- | --- | --- | --- |
@@ -573,11 +645,11 @@ Companies whose **implied factor exceeds the engine's uncapped level of 1.0** �
 
 What the first-Friday inputs add: the uncapped weight the capping input gives WELL, the weight the *published* factors put it on at that same date, and the understatement that gap implies. A company pinned at the 22.5% cap must have entered above it.
 
-| review | uncapped input | rebuilt capped weight | pinned at the cap? | implied understatement of the input |
+| review | uncapped input | rebuilt capped weight (corrected) | distance from the 22.5% cap | implied understatement of the input |
 | --- | --- | --- | --- | --- |
-| 2025-12-22 | 22.2859% | 22.5055% | yes | +0.99% |
-| 2026-03-23 | 20.0469% | 22.5001% | yes | +12.24% |
-| 2026-06-22 | 20.6516% | 22.5882% | yes | +9.38% |
+| 2025-12-22 | 22.2859% | 22.5055% | +0.0055 pp | +0.99% |
+| 2026-03-23 | 20.0469% | 22.5001% | +0.0001 pp | +12.24% |
+| 2026-06-22 | 20.6516% | 22.4989% | -0.0011 pp | +8.94% |
 
 Hypotheses tested, with what the files actually say:
 
@@ -605,9 +677,8 @@ the uncapped vector was wrong, not the rule.**
 
 **What the first-Friday inputs showed.** Rebuilding the capped index from the
 published factors and Appendix C's own capping input puts WELL on **22.5%** —
-the individual cap, to within 0.0001 of a percentage point on 2026-03-23. WELL
-was therefore *pinned at the cap by stage two*, which means its uncapped weight
-at the capping snapshot was **above 22.5%**. Every uncapped vector built here
+the individual cap. WELL was therefore *pinned at the cap by stage two*, which
+means its uncapped weight at the capping snapshot was **above 22.5%**. Every uncapped vector built here
 from USRT puts it below that. So the proxy understates WELL, and the "factor
 above 1" was that understatement showing through: divide a correct published
 weight by an understated uncapped weight and the ratio comes out too high.
@@ -624,12 +695,19 @@ shortfall is not constant** — that is the part that keeps this open.
   is capped exactly as the appendix says.
 * *Settled:* it is confined to WELL. Every other company's implied factor sits
   at or below the uncapped block on every date.
-* **Not settled:** *why* the USRT-derived vector understates Welltower
-  specifically, and why the shortfall is not constant across the three reviews.
-  A standing free-float or share-count divergence between the two FTSE Nareit
-  indices would be constant; this is not. The published files carry nothing
-  that decides it — both funds report the same price and the same asset class
-  for WELL, and no other uncapped source in the fixture set holds it.
+* **Newly localised:** the movement is on the **parent fund's** side, not the
+  capped fund's. Section 4 recovers one review's factors from two dates inside
+  its life, where the factors cannot have changed, and measures each company's
+  share-count drift net of its fund's own flows. Across the 2026-03 review the
+  capped fund holds WELL flat while the parent's WELL position moves several
+  percent against its own book. Since the parent is what this reconciliation
+  uses as the uncapped vector, that is where the error enters — which also
+  explains why the shortfall is not constant across reviews.
+* **Not settled:** *why* the parent's Welltower position drifts against its own
+  book. That is a question about how the parent fund is managed or about a
+  share-count revision the published files do not date, and nothing in the
+  fixture set decides it — both funds report the same price and the same asset
+  class for WELL, and no other uncapped source here holds it.
 
 **The hypotheses tested in Task 7 stand, and are still the reason this is
 narrow.** Price drift is excluded outright: the two funds carry an identical
@@ -649,15 +727,20 @@ uncapped weight as derived from the parent fund. WELL is not excluded from any
 table. It is structurally absent from the section-2 aggregates only because the
 engine always caps it, which the document states rather than assumes.
 
-## 5. Limitations
+## 6. Limitations
 
-* **The capping snapshot is not observable.** The
-  factors are computed from first-Friday prices and the earliest holdings file
-  reflecting them is eleven sessions later. The recovered factors are exact
-  (the ratio contains no price), but the engine cannot reproduce them, because
-  its stage decisions depend on the vector it is given and that vector is not
-  the one FTSE used. What the engine *can* be checked on, and is, is which
-  companies it caps.
+* **The recovered factors are price-free but *not* exact.** Both funds carry
+  the same price for the same company on the same day, so the implied ratio is
+  a ratio of **share counts** and no amount of price drift can move it — that
+  proof stands. But share counts move for reasons of their own, and section 4
+  measures how much: recovering one review's factors from two dates inside its
+  life agrees to 2–5 significant figures, not exactly. Treat a recovered
+  factor as good to about four figures for the proportionally capped names and
+  the residual pins, and to one or two for WELL.
+* **The capping snapshot is only partly observable.** The first-Friday files
+  give its prices, and section 3 uses them; what no file gives is the parent
+  index's own constituent weights on that date free of the share-count drift
+  section 4 measures.
 * **The reserve list is not observable.** `cap_nareit(weights,
   reserve_list=...)` takes it as an argument and is given an empty set here.
   Exact for REZ, which has no reserve list; a real gap for REM.

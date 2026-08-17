@@ -785,3 +785,93 @@ def engine_anchor(
             "anchor a ratio"
         )
     return sum(proxy.values()) / weighted
+
+
+@dataclass(frozen=True)
+class GroupAgreement:
+    """How nearly a set of companies shares one capping factor.
+
+    A proportional cap multiplies every member of a group by the same number,
+    so the pairwise agreement of their published factors is the test of
+    whether they were in fact one group.  ``minimum`` answers that; ``maximum``
+    and ``best_pair`` name the members that *do* share, which is what separates
+    "this is not one group" from "nothing here shares anything".
+    """
+
+    minimum: int
+    maximum: int
+    worst_pair: tuple[str, str]
+    best_pair: tuple[str, str]
+
+
+def group_agreement(
+    values: Mapping[str, float], names: Sequence[str]
+) -> GroupAgreement:
+    """Pairwise significant-figure agreement across ``names``.
+
+    Raises:
+        ReconciliationError: fewer than two names, or one is missing a value.
+    """
+    if len(names) < 2:
+        raise ReconciliationError(
+            "a shared factor needs at least two companies to be shared between"
+        )
+    absent = sorted(name for name in names if name not in values)
+    if absent:
+        raise ReconciliationError(f"no value for {', '.join(absent)}")
+
+    pairs = [
+        (
+            significant_figures_agreed(values[first], values[second]),
+            (first, second),
+        )
+        for index, first in enumerate(names)
+        for second in names[index + 1 :]
+    ]
+    worst = min(pairs, key=lambda pair: pair[0])
+    best = max(pairs, key=lambda pair: pair[0])
+    return GroupAgreement(worst[0], best[0], worst[1], best[1])
+
+
+def normalised_by_median(
+    values: Mapping[str, float], names: Sequence[str]
+) -> dict[str, float]:
+    """Divide ``values`` by their own median over ``names``.
+
+    Implied capping factors are only defined up to scale, so two of them --
+    recovered from two different observation dates, say -- can only be compared
+    once both are put on one scale.  The median does that without fitting
+    anything to the comparison: it is the location estimator DECISIONS.md §32
+    settles on, and both sides get identical treatment.
+
+    Raises:
+        ReconciliationError: no names, or the median is not positive.
+    """
+    if not names:
+        raise ReconciliationError("no names to take a median over")
+    centre = statistics.median(values[name] for name in names)
+    if not centre > 0.0:
+        raise ReconciliationError(
+            f"the median value is {centre!r}, which is not positive and cannot "
+            "set a scale"
+        )
+    return {name: values[name] / centre for name in values}
+
+
+def rescaled(weights: Mapping[str, float], retained: float) -> dict[str, float]:
+    """Put a subset-normalised vector back on the whole index's scale.
+
+    A vector renormalised over the names that could be priced sums to 1 even
+    though the index does not, so every weight in it is inflated by exactly
+    ``1 / retained``.  Appendix C's limits are written against the whole
+    index, so the comparison has to be made on that scale.
+
+    Raises:
+        ReconciliationError: ``retained`` is not a positive fraction.
+    """
+    if not 0.0 < retained <= 1.0:
+        raise ReconciliationError(
+            f"the retained share {retained!r} must be a positive fraction of "
+            "the index"
+        )
+    return {name: weight * retained for name, weight in weights.items()}
