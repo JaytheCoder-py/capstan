@@ -18,6 +18,13 @@ Citations are the one exception, because `§30`, `rule 5.9` and `v3.7` are
 references rather than measurements and cannot go stale against the data.  They
 are stripped before the check.
 
+The same rule applies **inside** the narrative functions.  An f-string is only
+safe in its interpolated parts; its literal halves are ordinary prose and can
+carry a typed figure exactly like a constant can.  A first version of this
+guard checked only module-level constants and was probed false on precisely
+that gap, so it now walks every string literal inside every `note_*` function
+as well.
+
 What this guard does **not** catch, stated so nobody trusts it further than it
 goes: a measured value spelled out in words ("about eleven sessions"), or a
 wrong number correctly interpolated from the wrong object.  It catches the
@@ -45,6 +52,7 @@ CITATIONS: Final[tuple[str, ...]] = (
     r"\bAppendix\s+[A-Z]\b",  # no digits, but keep the phrase intact
     r"tests?/[\w./:_]+",  # test paths, e.g. tests/test_x.py::test_y
     r"`[^`]*`",  # inline code spans: formulas and identifiers
+    r"(?m)^\s*\d+\.\s",  # markdown ordered-list markers
 )
 
 
@@ -71,6 +79,44 @@ def narrative_constants() -> dict[str, str]:
         for target in targets:
             if isinstance(target, ast.Name) and target.id.isupper():
                 found[target.id] = value.value
+    return found
+
+
+def _prose_literals(node: ast.AST) -> list[str]:
+    """String literals under ``node`` that are prose a reader will see.
+
+    Deliberately *not* ``ast.walk``: a format specifier like ``:.3f`` is a
+    ``JoinedStr`` too, and its digits are precision, not measurement.  Walking
+    blindly reports every one of them and buries the real hits, so the
+    recursion skips ``FormattedValue.format_spec`` and keeps everything else.
+    """
+    literals: list[str] = []
+    if isinstance(node, ast.FormattedValue):
+        # The value is expression, not prose; the spec is formatting.
+        return literals
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        literals.append(node.value)
+        return literals
+    for child in ast.iter_child_nodes(node):
+        literals.extend(_prose_literals(child))
+    return literals
+
+
+def narrative_function_literals() -> dict[str, list[str]]:
+    """Every string literal inside a ``note_*`` function, by function name.
+
+    Both plain strings and the literal segments of f-strings: an f-string
+    protects only what it interpolates, and the prose between the placeholders
+    is exactly as capable of carrying a typed figure as a constant is.
+    """
+    tree = ast.parse(TOOL.read_text(encoding="utf-8"))
+    found: dict[str, list[str]] = {}
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.FunctionDef) or not node.name.startswith(
+            "note_"
+        ):
+            continue
+        found[node.name] = _prose_literals(node)
     return found
 
 
@@ -119,6 +165,42 @@ def test_no_plain_narrative_constant_states_a_number() -> None:
     )
 
 
+def test_no_narrative_function_literal_states_a_number() -> None:
+    """The same rule, inside the functions that interpolate.
+
+    This is the half a first version of this guard missed, and it is the
+    larger half: most of the document's prose lives in ``note_*`` functions,
+    so a guard checking only module constants was checking the smaller surface
+    while the document header claimed it checked everything.
+    """
+    offenders: dict[str, list[str]] = {}
+    for name, literals in narrative_function_literals().items():
+        numbers = [
+            number
+            for literal in literals
+            for number in re.findall(r"\d[\d.,]*", strip_citations(literal))
+        ]
+        if numbers:
+            offenders[name] = numbers
+    assert not offenders, (
+        "these narrative functions contain typed numerals in their literal "
+        "text: "
+        + "; ".join(
+            f"{name} -> {', '.join(numbers)}"
+            for name, numbers in sorted(offenders.items())
+        )
+        + ". Interpolate the value instead; an f-string protects only the "
+        "parts inside the braces."
+    )
+
+
+def test_the_guard_covers_where_the_prose_actually_lives() -> None:
+    """The guard must not check a rump while the header claims coverage."""
+    functions = narrative_function_literals()
+    assert len(functions) >= 5, f"only found {sorted(functions)}"
+    assert sum(len(bodies) for bodies in functions.values()) > 20
+
+
 def test_every_section_cross_reference_resolves() -> None:
     """"section N" in the tool's prose must name a section the tool renders.
 
@@ -152,12 +234,22 @@ def test_every_section_cross_reference_resolves() -> None:
                     registry[str(key.value)] = value.value
 
     assert registry, "no SECTIONS registry found"
+    unrendered = [
+        key
+        for key in registry
+        if f'SECTIONS["{key}"]' not in source
+        and f"SECTIONS['{key}']" not in source
+    ]
+    assert not unrendered, (
+        f"section(s) {sorted(unrendered)} are registered but never referenced; "
+        "the registry and the document disagree"
+    )
     assert sorted(registry.values()) == list(range(1, len(registry) + 1)), (
         f"section numbers are not a contiguous run from 1: {registry}"
     )
 
     # Any literal "section N" left in the source is a hardcoded pointer.
-    literals = re.findall(r"section (\d+)", source)
+    literals = re.findall(r"section (\d+)", source, flags=re.IGNORECASE)
     assert not literals, (
         f"hardcoded section number(s) {sorted(set(literals))} in reconcile.py; "
         "interpolate from SECTIONS instead"

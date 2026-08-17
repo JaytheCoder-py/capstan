@@ -875,3 +875,23 @@ def rescaled(weights: Mapping[str, float], retained: float) -> dict[str, float]:
             "the index"
         )
     return {name: weight * retained for name, weight in weights.items()}
+
+
+def conjoin(names: Sequence[str]) -> str:
+    """Join names the way English does, with "and" before the last.
+
+    Presentation rather than measurement, and here rather than inline because
+    the ungrammatical version shipped once: a bare ``", ".join`` reads as
+    "A, B" where the sentence wants "A and B", and it gives no way for the
+    surrounding verb to agree with the list.
+    """
+    if not names:
+        return ""
+    if len(names) == 1:
+        return names[0]
+    return f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def plural(names: Sequence[str]) -> bool:
+    """Whether a list needs a plural verb, for the sentence around it."""
+    return len(names) != 1

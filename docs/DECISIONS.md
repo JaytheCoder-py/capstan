@@ -1376,10 +1376,15 @@ words — "shares in issue updates and free float adjustments" are incorporated
 into the indicative constituents the factors are computed from.
 
 **Measured 2026-08-17, and quoted as a reference rather than as figures.**
-With the plain first-Friday market-value proxy, rebuilding from the published
-factors puts the largest company and the >5% block nowhere near Appendix C's
-limits, and the misses follow no pattern across the three reviews. With this
-construction the same rebuild lands on **all three** of the appendix's limits —
+With the plain first-Friday market-value proxy — pre-review share counts —
+rebuilding from the published factors misses the individual cap and the >5%
+aggregate on every review, by margins one to two orders of magnitude larger
+than this construction's, and in no consistent direction. Those figures are
+computed and published: each review's rebuild table in
+`docs/reconciliation.md` section 3 carries a *rejected basis* row beside the
+chosen one, so the contrast is regenerated from the fixtures rather than
+recalled here. With this construction the same rebuild lands on **all three**
+of the appendix's limits —
 the individual cap, the >5% aggregate, and stage four's residual cap on the
 heaviest company outside the block — on every review, to a fraction of a
 percentage point.

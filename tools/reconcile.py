@@ -55,6 +55,7 @@ from reconcile_lib import (
     aggregate_standing,
     anchor_ratio,
     closing_prices,
+    conjoin,
     duplicate_tickers,
     engine_anchor,
     factor_rows,
@@ -66,6 +67,7 @@ from reconcile_lib import (
     mass_weighted_anchor,
     normalised_by_median,
     placeholder_share,
+    plural,
     predicted_weights,
     price_disagreements,
     proportionality_residual,
@@ -201,6 +203,8 @@ class ValueCheck:
     corrected_individual: list[Standing]
     corrected_aggregate: Standing
     corrected_residual: list[Standing]
+    naive_individual: list[Standing]
+    naive_aggregate: Standing
     raw_individual: list[Standing]
     raw_aggregate: Standing
     block_level: float
@@ -401,6 +405,18 @@ def validate_factor_values(
     # published beside it so the size of the correction is visible.
     retained = block
     corrected = rescaled(reconstructed, retained)
+
+    # The rejected basis, kept as a computed contrast rather than as a claim.
+    # DECISIONS.md §34 chose post-review share counts at first-Friday prices
+    # over the parent's plain first-Friday market values; rebuilding on the
+    # rejected basis is what shows the choice mattered.
+    naive_rebuilt = rescaled(
+        predicted_weights(
+            implied,
+            proxy_weights(market_value_weights(parent_first_friday), names),
+        ),
+        retained,
+    )
     outside = {
         name: weight
         for name, weight in corrected.items()
@@ -434,6 +450,10 @@ def validate_factor_values(
         ),
         corrected_residual=(
             individual_standings(outside, RESIDUAL_CAP) if outside else []
+        ),
+        naive_individual=individual_standings(naive_rebuilt, INDIVIDUAL_CAP),
+        naive_aggregate=aggregate_standing(
+            naive_rebuilt, GROUP_ENTRY_THRESHOLD, GROUP_AGGREGATE_CAP
         ),
         raw_individual=individual_standings(reconstructed, INDIVIDUAL_CAP),
         raw_aggregate=aggregate_standing(
@@ -734,7 +754,7 @@ def render(
         body += ["", *describe_separation(entry), ""]
 
     body += [f"## {SECTIONS['values']}. Factor-value validation from first-Friday inputs", ""]
-    body += render_values(reconciliations)
+    body += render_values(reconciliations, comparisons)
 
     body += [f"## {SECTIONS['exactness']}. How exact are the recovered factors?", ""]
     body += render_intra_review(comparisons)
@@ -789,7 +809,10 @@ def describe_separation(entry: DateReconciliation) -> list[str]:
     ]
 
 
-def render_values(reconciliations: Sequence[DateReconciliation]) -> list[str]:
+def render_values(
+    reconciliations: Sequence[DateReconciliation],
+    comparisons: Sequence[IntraReview],
+) -> list[str]:
     """The factor-value section: summary, then per-review detail."""
     lines = [
         (
@@ -817,7 +840,7 @@ def render_values(reconciliations: Sequence[DateReconciliation]) -> list[str]:
             f"{len(figures)} | "
             f"{sum(1 for f in figures if f >= 3)} of {len(figures)} |"
         )
-    lines += ["", note_values(reconciliations), ""]
+    lines += ["", note_values(reconciliations, comparisons), ""]
 
     for entry in reconciliations:
         check = entry.values
@@ -882,6 +905,24 @@ def render_values(reconciliations: Sequence[DateReconciliation]) -> list[str]:
                 f"{percent(standing.weight)} | "
                 f"{standing.excess * 100:+.4f} pp | "
                 f"{'breach' if standing.breached else 'within'} |"
+            )
+        lines += [
+            "",
+            (
+                "The same rebuild on the **rejected** input basis — the "
+                "parent fund's plain first-Friday market values, i.e. "
+                "pre-review share counts — for contrast "
+                "(DECISIONS.md §34):"
+            ),
+            "",
+            "| constraint | limit | rebuilt on the rejected basis | vs limit |",
+            "| --- | --- | --- | --- |",
+        ]
+        for standing in (*check.naive_individual, check.naive_aggregate):
+            lines.append(
+                f"| {standing.name} | {percent(standing.limit, 2)} | "
+                f"{percent(standing.weight)} | "
+                f"{standing.excess * 100:+.4f} pp |"
             )
         lines += [
             "",
@@ -960,7 +1001,8 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
         # the measurement does not have.
         tied.sort(key=lambda name: -abs(entry.drift[name]))
         lines.append(
-            f"| {entry.review} | {entry.first} | {entry.second} | "
+            f"| set at the {entry.review} review | {entry.first} | "
+            f"{entry.second} | "
             f"{len(entry.names)} | "
             f"{statistics.median(entry.figures.values()):.0f} | {floor} | "
             f"{summarise_names(tied)} | "
@@ -970,10 +1012,15 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
     lines += [
         "",
         (
-            f"The {worst_shown} companies whose recovered factor agrees least "
-            "well between the two dates, per review — selected on the "
-            "agreement itself, not on whether the capping touched them, so a "
-            "badly recovered uncapped company cannot hide from this table:"
+            f"Per review, the union of two selections: the {worst_shown} "
+            f"companies whose recovered factor agrees to fewest significant "
+            f"figures, and the {worst_shown} whose recovered factor moved "
+            "furthest between the two dates. Both, because neither alone is "
+            "enough — significant figures are integers, so the worst count is "
+            "usually a many-way tie, and picking six of a tie by any other "
+            "key hides the rest. Taking the largest drifts as well guarantees "
+            "that the drift quoted in the summary row above appears as a row "
+            "here, whichever company carries it:"
         ),
         "",
     ]
@@ -985,8 +1032,17 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for entry in comparisons:
-        ranked = sorted(entry.names, key=lambda name: entry.figures[name])
-        for name in ranked[:worst_shown]:
+        by_figures = sorted(
+            entry.names,
+            key=lambda name: (entry.figures[name], -abs(entry.drift[name])),
+        )
+        by_drift = sorted(entry.names, key=lambda name: -abs(entry.drift[name]))
+        chosen = set(by_figures[:worst_shown]) | set(by_drift[:worst_shown])
+        ranked = sorted(
+            chosen,
+            key=lambda name: (entry.figures[name], -abs(entry.drift[name])),
+        )
+        for name in ranked:
             capped_drift = entry.share_drift[CAPPED_FUNDS[0]].get(name)
             parent_drift = entry.share_drift[PARENT_FUND].get(name)
             lines.append(
@@ -1121,10 +1177,14 @@ SECTIONS: Final[dict[str, int]] = {
 DOCUMENT_HEADER: Final = """# Reconciliation against published index funds
 
 Generated by `tools/reconcile.py` from the holdings fixtures under
-`data/fixtures/`. Every number below is computed; none is typed by hand — an
-enforced property, not an intention: `tests/test_reconcile_narrative.py`
-fails if a measured numeral is typed into any narrative string in the tool.
-The tool is offline — it reads files and does not fetch.
+`data/fixtures/`. Every number below is computed rather than typed, and that
+is enforced rather than intended: `tests/test_reconcile_narrative.py` parses
+the tool and fails if a digit appears in any prose string — both the
+module-level constants and the literal text between the placeholders of the
+functions that build these sections, which is where most of the prose lives.
+What it cannot catch is a quantity spelled out in words, or a correct
+interpolation of the wrong value; its docstring says so. The tool is offline —
+it reads files and does not fetch.
 
 **What is being reconciled.** `capstan`'s `cap_nareit` implements Appendix C
 of the FTSE Nareit US Real Estate Capped Index Series ground rules, v3.7. The
@@ -1250,27 +1310,36 @@ def note_separation(reconciliations: Sequence[DateReconciliation]) -> str:
     """Whether the capped set is recoverable, per date, computed."""
     clean: list[str] = []
     overlapping: list[str] = []
-    detail = ""
+    details: list[str] = []
     for entry in reconciliations:
         stamp = entry.holdings_date.isoformat()
         if all(view.separation.separated for view in entry.recovery.views):
             clean.append(stamp)
-        else:
-            overlapping.append(stamp)
-            gap = entry.recovery.views[0].separation
-            detail = (
-                f"{gap.largest_uncapped} is left uncapped while deviating "
-                f"further from the block ({gap.largest_uncapped_deviation * 100:.3f}%) "
-                f"than {gap.least_capped} ({gap.least_capped_deviation * 100:.3f}%), "
-                "which is capped"
-            )
-    verdict = (
-        f"**It does not hold on every date.** {', '.join(clean)} separate "
-        f"cleanly under both anchors. **{', '.join(overlapping)} do not, under "
-        f"either**: {detail}."
-        if overlapping
-        else "Every date separates cleanly under both anchors."
-    )
+            continue
+        # One detail per overlapping date.  An earlier version kept a single
+        # `detail` variable and would have reported only the last one had a
+        # second date ever overlapped.
+        overlapping.append(stamp)
+        gap = entry.recovery.views[0].separation
+        details.append(
+            f"on {stamp}, {gap.largest_uncapped} is left uncapped while "
+            f"deviating further from the block "
+            f"({gap.largest_uncapped_deviation * 100:.3f}%) than "
+            f"{gap.least_capped} ({gap.least_capped_deviation * 100:.3f}%), "
+            "which is capped"
+        )
+    if overlapping:
+        verdict = (
+            "**It does not hold on every date.** "
+            f"{conjoin(clean)} "
+            f"{'separate' if plural(clean) else 'separates'} cleanly under "
+            f"both anchors. **{conjoin(overlapping)} "
+            f"{'do' if plural(overlapping) else 'does'} not, under either**: "
+            f"{'; '.join(details)}."
+        )
+    else:
+        verdict = "Every date separates cleanly under both anchors."
+
     return f"""**Why this table exists.** The engine cannot be checked on its
 factor *values* from an effective-date input — those come from a vector no
 published file contains — so the check it can be given is whether it capped
@@ -1290,22 +1359,51 @@ section cannot, using the first-Friday files."""
 
 
 def note_intra(comparisons: Sequence[IntraReview]) -> str:
-    """The exactness bound, computed from the comparison itself."""
+    """The exactness bound, computed from the comparison itself.
+
+    Every claim here is drawn from the *tied sets*, not from a representative
+    member of them.  Significant figures are integers, so the worst count is
+    almost always a tie, and ``min(names, key=figures)`` returns whichever
+    member the iteration order happens to reach first -- a fact about the
+    holdings file, not about the data.  An earlier version of this note rested
+    "not one company's problem" on exactly that arbitrary pick.
+    """
     figures = [
         count for entry in comparisons for count in entry.figures.values()
     ]
-    worst = [
-        (entry.review, min(entry.names, key=lambda name: entry.figures[name]))
+    # Each review's own floor, not the global minimum: the two reviews do not
+    # bottom out at the same figure count, and an earlier draft of this note
+    # reported the global minimum against every review's tie size.
+    floors = {
+        entry.review: (
+            min(entry.figures.values()),
+            [
+                name
+                for name in entry.names
+                if entry.figures[name] == min(entry.figures.values())
+            ],
+        )
         for entry in comparisons
-    ]
-    largest = max(
-        (
-            (abs(drift), name, entry.review)
-            for entry in comparisons
-            for name, drift in entry.drift.items()
-        ),
+    }
+    tied = "; ".join(
+        f"{review} bottoms out at {floor} significant figure(s), shared by "
+        f"{len(names)} companies"
+        for review, (floor, names) in floors.items()
     )
-    named = "; ".join(f"{review} — {name}" for review, name in worst)
+    shared = set.intersection(
+        *(set(names) for _, names in floors.values())
+    )
+    overlap = (
+        "the companies at the floor are not the same ones each time, though "
+        f"{summarise_names(sorted(shared))} appear in both"
+        if shared
+        else "no company sits at the floor on every review"
+    )
+    largest = max(
+        (abs(drift), name, entry.review)
+        for entry in comparisons
+        for name, drift in entry.drift.items()
+    )
     return f"""**Why this is a test at all.** A capping factor is set once per
 review and does not move until the next one. Both dates in each row sit inside
 one review's life — the effective-date file and the *following* review's
@@ -1315,11 +1413,14 @@ return is measurement error, and it bounds how far any recovered factor here
 can be trusted.
 
 **The bound is {min(figures)} to {max(figures)} significant figures, not
-exactness**, across {len(figures)} company-observations. The worst company
-differs by review ({named}), so this is not one company's problem: the largest
-single disagreement is {largest[1]} at {largest[0] * 100:.2f}% on the
-{largest[2].replace("set at the ", "")} review, but companies with far smaller
-positions move by comparable amounts on the same rows.
+exactness**, across {len(figures)} company-observations.
+
+**The worst agreement is a tie, not a company.** {tied}. Because the floor is
+shared by that many companies at once, no single name accounts for the bound —
+and {overlap}. The largest single drift belongs to {largest[1]} at
+{largest[0] * 100:.2f}% on the {largest[2]} review; it is one row of a tie,
+and the table above prints the whole tied set rather than a representative of
+it.
 
 **The share-drift columns localise it.** A fund's whole book scales with
 creations and redemptions, so each column is a company's share-count change
@@ -1337,7 +1438,10 @@ ratio is a ratio of **share counts**, and share counts move for reasons of
 their own. Section {SECTIONS["limitations"]} states the corrected bound."""
 
 
-def note_values(reconciliations: Sequence[DateReconciliation]) -> str:
+def note_values(
+    reconciliations: Sequence[DateReconciliation],
+    comparisons: Sequence[IntraReview],
+) -> str:
     """The factor-value section's narrative, with the PSA argument computed."""
     gaps: list[str] = []
     for entry in reconciliations:
@@ -1354,6 +1458,68 @@ def note_values(reconciliations: Sequence[DateReconciliation]) -> str:
             f"{(heavier / lighter - 1.0) * 100:.0f}% weight gap"
         )
     ladder = "; ".join(gaps)
+
+    # The company that carries the ladder: capped, above the factor the shared
+    # pair agree on, and *not* the one the rebuild puts on the individual cap
+    # (that one is WELL, whose gap stage two already explains).  A tenth of a
+    # percentage point is a generous reading of "on the cap", since the
+    # rebuild lands within a hundredth of one.
+    latest = reconciliations[-1]
+    shared_pair = latest.values.shared
+    implied = {row.name: row.implied_factor for row in latest.values.rows}
+    pair_level = (
+        implied[shared_pair.best_pair[0]] if shared_pair is not None else 1.0
+    )
+    carriers = [
+        name
+        for name in latest.values.capped
+        if shared_pair is not None
+        and name not in shared_pair.best_pair
+        and implied[name] > pair_level
+        and abs(latest.values.corrected[name] - INDIVIDUAL_CAP) > 0.001
+    ]
+    if carriers and comparisons:
+        carrier = max(carriers, key=lambda name: implied[name])
+        gap = implied[carrier] / pair_level - 1.0
+        moves = [
+            (
+                entry.review,
+                entry.share_drift[CAPPED_FUNDS[0]].get(carrier, 0.0),
+                entry.share_drift[PARENT_FUND].get(carrier, 0.0),
+            )
+            for entry in comparisons
+        ]
+        parent_side = [
+            review
+            for review, capped_move, parent_move in moves
+            if abs(parent_move) > abs(capped_move)
+        ]
+        largest_parent = max(abs(parent) for _, _, parent in moves)
+        ladder_note = (
+            f"{carrier} carries a gap of {gap * 100:.2f}% over the factor the "
+            f"shared pair agree on. The largest share-count movement section "
+            f"{SECTIONS['exactness']} measures for it on the parent's side is "
+            f"{largest_parent * 100:.3f}% — an order of magnitude and more too "
+            "small to account for that gap on its own. And the movement is "
+            + (
+                f"only on the parent's side on the {conjoin(parent_side)} "
+                f"review{'s' if plural(parent_side) else ''}; on the other it "
+                "is the capped fund that moves more"
+                if parent_side and len(parent_side) < len(moves)
+                else "not consistently on the parent's side across reviews"
+                if not parent_side
+                else "on the parent's side on every review measured"
+            )
+            + ". So the parent-defect reading is consistent with the drift "
+            "measurement and is not demonstrated by it; what rules the rule-"
+            "side readings out is the pair argument above, not this."
+        )
+    else:
+        ladder_note = (
+            "No company in the capped set carries a gap over the shared pair "
+            "other than the one the rebuild puts on the individual cap, so "
+            "there is no residual ladder to explain on this review."
+        )
     return f"""**What changed, and why this section can exist.** Section
 {SECTIONS["recovery"]} could only check *which* companies were capped, because
 the engine was given the effective-date vector while the factors were computed
@@ -1432,13 +1598,13 @@ numbers above:
    remain jointly on. Iteration changes the common factor, never the fact that
    it is common.
 
-What survives is not a rule variant at all. PSA's gap is **observationally
-equivalent to a defect in the parent fund's weight for PSA — the same species
-as WELL** (section {SECTIONS["well"]}), and is not identifiable from this data.
-Section {SECTIONS["exactness"]} supports it directly: across one review's life,
-where the capping factors cannot have moved, PSA's share count is flat in the
-capped fund and moves in the parent — the same signature, on the same side of
-the comparison, as WELL's.
+What survives is not a rule variant at all. The gap is **observationally
+equivalent to a defect in the parent fund's weight for that company — the same
+species as WELL** (section {SECTIONS["well"]}), and is not identifiable from
+this data.
+
+Section {SECTIONS["exactness"]} is **consistent with that reading without
+establishing it**, and the difference matters. {ladder_note}
 
 **Read the significant-figure columns with that in mind.** They are dominated
 by input defects, not by arithmetic: the uncapped vector understates WELL
@@ -1570,7 +1736,7 @@ def main(argv: list[str] | None = None) -> int:
     comparisons = [
         compare_within_review(
             args.fixtures,
-            f"set at the {FIXTURE_STAMPS[index][:4]}-{FIXTURE_STAMPS[index][4:6]} review",
+            f"{FIXTURE_STAMPS[index][:4]}-{FIXTURE_STAMPS[index][4:6]}",
             FIXTURE_STAMPS[index],
             COMPUTATION_STAMPS[index + 1],
         )

@@ -21,6 +21,7 @@ from reconcile_lib import (
     aggregate_standing,
     anchor_ratio,
     closing_prices,
+    conjoin,
     duplicate_tickers,
     engine_anchor,
     factor_rows,
@@ -32,6 +33,7 @@ from reconcile_lib import (
     mass_weighted_anchor,
     normalised_by_median,
     placeholder_share,
+    plural,
     predicted_weights,
     price_disagreements,
     proportionality_residual,
@@ -788,3 +790,22 @@ def test_rescaled_undoes_a_renormalisation_over_a_reduced_name_set() -> None:
     }
     with pytest.raises(ReconciliationError, match="positive"):
         rescaled({"A": 1.0}, 0.0)
+
+
+def test_conjoin_builds_an_english_list() -> None:
+    """Joined lists in prose need "and", and a verb that agrees with them.
+
+    Trivial, and tested because the ungrammatical version shipped: a
+    ``", ".join`` produced "2025-12-22 do not" for a single date and dropped
+    the conjunction from every list of two or more.
+    """
+    assert conjoin(["A"]) == "A"
+    assert conjoin(["A", "B"]) == "A and B"
+    assert conjoin(["A", "B", "C"]) == "A, B and C"
+    assert conjoin([]) == ""
+
+
+def test_conjoin_reports_whether_its_subject_is_plural() -> None:
+    """So the sentence around it can agree with what it actually lists."""
+    assert plural(["A"]) is False
+    assert plural(["A", "B"]) is True
