@@ -1326,3 +1326,105 @@ window; `::test_the_relative_return_inverts_an_actual_price_move` pins the
 drift arithmetic by round-tripping a known 8% move through a renormalised
 vector; `::test_price_disagreements_finds_names_the_two_files_price_differently`
 pins the exclusion test itself.
+
+## 34. The capping input is post-review shares at first-Friday prices
+
+**Ambiguity:** Appendix C names its input but no published file contains it:
+
+> The constituents used to calculate capping factors will be indicative
+> constituents at the quarterly review. This will incorporate stocks
+> additions/deletions, shares in issue updates and free float adjustments.
+> Prices from the close of business on the first Friday in March, June,
+> September and December will be used.
+
+So the input is *post-review* share counts at *pre-review-date* prices. The
+first-Friday holdings file has the right prices against the share counts that
+were current on that day — before the review's shares-in-issue and free-float
+updates. The effective-date file has the post-review share counts at the wrong
+prices. Neither is the vector.
+
+**Choice:** build it across the two files — `Quantity` from the parent fund's
+**effective-date** file times `Price` from its **first-Friday** file,
+renormalised (`reconcile_lib.shares_at_prices`).
+
+**Reasoning:** a fully replicating fund holds shares proportional to its
+index's float-adjusted shares in issue, and rebalances onto the review's new
+ones at the effective date — so the effective-date file is where the
+post-review share counts live. The price column is per-date and needs no such
+argument. The product is exactly what the appendix describes.
+
+**It is not a refinement, it is the difference between a result and no
+result.** Measured 2026-08-17: with the plain first-Friday market-value proxy,
+rebuilding the capped index from the published factors puts the largest company
+at 23.37% / 24.06% / 21.24% against a 22.5% cap and the >5% block at 45.25% /
+46.45% / 43.95% against 45% — no pattern. With this construction the same
+rebuild lands on **22.5055% / 22.5001% / 22.5882%** and **44.9850% / 45.0003% /
+45.1763%**, i.e. on both of Appendix C's limits, to within 0.0003pp on
+2026-03-23. That is the confirmation the whole reconciliation was looking for,
+and it only appears on this basis.
+
+**Rejected alternative:** capping the *previous* capped index rather than the
+uncapped one — a possible reading of "indicative constituents", since the
+constituents of a capped index carry capping factors. Measured on the same
+fixtures: median agreement of 1 significant figure and the capped set collapses
+to one company on 2025-12-22 and to none on 2026-06-22. Rejected on the
+measurement.
+
+**Citation:** ground rules v3.7 Appendix C, "Application of capping at the
+quarterly reviews".
+
+**Pinning tests:**
+`tests/test_reconcile_lib.py::test_shares_at_prices_builds_the_capping_input_vector`,
+`::test_quantities_and_prices_read_the_two_columns_the_input_needs`,
+`::test_shares_at_prices_refuses_a_name_it_cannot_value`.
+
+## 35. The name set for the first-Friday input, and what is excluded
+
+**Ambiguity:** the capping input's *name set* is "indicative constituents at
+the quarterly review" — the roster the review produces. Two candidates are
+available in the data: the capped fund's constituent set at the **effective
+date** (post-review) or at the **first Friday** (pre-review). They differ
+whenever the review adds or deletes a company.
+
+**Choice:** the effective-date constituent set. Names in it that the
+first-Friday parent file cannot price are **excluded and published by name
+with the weight they carry**, rather than the review being refused.
+
+**Reasoning on the name set:** "indicative constituents at the quarterly
+review ... will incorporate stocks additions/deletions" says plainly that the
+roster is the one the review produces, not the one it replaces. The
+effective-date set is that roster.
+
+**Reasoning on the exclusion, which departs from the refuse-don't-drop rule
+used everywhere else here:** a company added at the review may not have been in
+the parent index the fortnight before, so no first-Friday price exists for it
+anywhere in the fixture set. Measured: this happens once — JAN and NHP joined
+at the June 2026 review and are absent from the 2026-06-05 parent file,
+together carrying 0.3951% of the index at the effective date. Refusing the
+review would discard the only direct factor-value validation available for it,
+which is a worse outcome than proceeding with 37 of 39 companies and saying so.
+
+The reason refuse-don't-drop applies elsewhere and not here is worth stating,
+because the distinction is the whole point of the rule. `proxy_weights` refuses
+a missing name because dropping it would leave a result that *looks* complete —
+nothing downstream could tell. Here the exclusion is a published column of the
+summary table, carrying the excluded names and their weights, on every review
+including the two where it reads "none". The failure mode the rule protects
+against is silence, and this is not silent.
+
+**What it costs, stated:** the excluded companies are 0.40% of the index and
+sit far below every capping threshold, so they can only affect the result
+through the renormalisation — every remaining company's input weight is about
+0.4% higher than it should be. That is an order of magnitude smaller than the
+input defect section 4 documents for WELL on the same review (+9.38%), so it is
+not the limiting error on that date.
+
+**Citation:** ground rules v3.7 Appendix C, "Application of capping at the
+quarterly reviews"; contrast `reconcile_lib.proxy_weights`.
+
+**Pinning tests:**
+`tests/test_reconcile_lib.py::test_shares_at_prices_refuses_a_name_it_cannot_value`
+pins the refusal at the helper level — the exclusion is the *caller's* decision
+and is rendered in the summary table's `excluded` column, which reads "none" on
+two of the three reviews and names both companies with their weights on the
+third.

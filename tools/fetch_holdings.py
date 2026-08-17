@@ -18,7 +18,7 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from fetch_lib import (
-    FIXTURE_DATES,
+    FIXTURE_REQUESTS,
     FUNDS,
     holdings_filename,
     holdings_url,
@@ -65,7 +65,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--fixtures",
         action="store_true",
-        help="download every fund at every reconciliation date",
+        help="download every fund at every effective and first-Friday date",
     )
     parser.add_argument("--fund", choices=sorted(FUNDS), help="fund ticker")
     parser.add_argument("--date", help="as-of date, YYYYMMDD")
@@ -75,7 +75,7 @@ def main(argv: list[str] | None = None) -> int:
 
     out_dir: Path = args.out_dir
     if args.fixtures:
-        requests = [(ticker, date) for ticker in FUNDS for date in FIXTURE_DATES]
+        requests = list(FIXTURE_REQUESTS)
         out_dir = out_dir / FIXTURES_SUBDIR
     elif args.fund and args.date:
         requests = [(args.fund, args.date)]

@@ -20,7 +20,9 @@ from reconcile_lib import (
     ReconciliationError,
     aggregate_standing,
     anchor_ratio,
+    closing_prices,
     duplicate_tickers,
+    engine_anchor,
     factor_rows,
     first_friday,
     implied_ratios,
@@ -28,11 +30,14 @@ from reconcile_lib import (
     market_value_weights,
     mass_weighted_anchor,
     placeholder_share,
+    predicted_weights,
     price_disagreements,
     proportionality_residual,
     proxy_weights,
+    quantities,
     relative_return_for_weight,
     separation,
+    shares_at_prices,
     significant_figures_agreed,
     third_friday,
     weekday_sessions_between,
@@ -619,3 +624,100 @@ def test_significant_figures_ceiling_is_below_float_resolution() -> None:
     meaningful for the arithmetic underneath it.
     """
     assert RATIO_CEILING_FIGURES <= math.floor(-math.log10(2**-52))
+
+
+# --- the first-Friday capping input -----------------------------------------
+
+
+def test_quantities_and_prices_read_the_two_columns_the_input_needs() -> None:
+    """Appendix C's capping input is share counts at one date, prices at another.
+
+    "The constituents used to calculate capping factors will be indicative
+    constituents at the quarterly review.  This will incorporate stocks
+    additions/deletions, shares in issue updates and free float adjustments.
+    Prices from the close of business on the first Friday ... will be used."
+
+    So the two halves come from two different files, and each is read on its
+    own rather than through a market value that has already multiplied them
+    together at the wrong date.
+    """
+    records = [holding("A", 100.0, price=10.0), cash("USD", 5.0)]
+    assert quantities(records) == {"A": pytest.approx(10.0)}
+    assert closing_prices(records) == {"A": pytest.approx(10.0)}
+
+
+def test_shares_at_prices_builds_the_capping_input_vector() -> None:
+    """Post-review share counts valued at first-Friday prices, renormalised.
+
+    Neither published file carries this vector: the first-Friday file has the
+    right prices with the *old* share counts, and the effective-date file has
+    the right share counts at the *wrong* prices.  Multiplying across the two
+    is the only way to reach what the appendix actually describes.
+    """
+    weights = shares_at_prices(
+        quantities={"A": 100.0, "B": 50.0},
+        prices={"A": 3.0, "B": 2.0},
+        names=["A", "B"],
+    )
+    assert weights == {"A": pytest.approx(0.75), "B": pytest.approx(0.25)}
+
+
+def test_shares_at_prices_refuses_a_name_it_cannot_value() -> None:
+    """Refuse, do not drop: a silently omitted constituent moves every weight.
+
+    The caller decides which names to ask for and publishes any it had to
+    leave out; what this must not do is quietly renormalise around a gap.
+    """
+    with pytest.raises(ReconciliationError, match="ZZZ"):
+        shares_at_prices({"A": 1.0}, {"A": 1.0, "ZZZ": 1.0}, ["A", "ZZZ"])
+    with pytest.raises(ReconciliationError, match="ZZZ"):
+        shares_at_prices({"A": 1.0, "ZZZ": 1.0}, {"A": 1.0}, ["A", "ZZZ"])
+
+
+def test_predicted_weights_apply_factors_to_a_later_uncapped_vector() -> None:
+    """A capped index is fixed factors floating on current market values.
+
+    ``w_i = c_i m_i / sum_j c_j m_j`` -- the same formula the factors were
+    defined by, run forwards.  This is what makes the comparison anchor-free:
+    both sides are normalised weight vectors, so no convention about the
+    factors' scale enters it.
+    """
+    assert predicted_weights({"A": 0.5, "B": 1.0}, {"A": 0.5, "B": 0.5}) == {
+        "A": pytest.approx(1 / 3),
+        "B": pytest.approx(2 / 3),
+    }
+
+
+def test_the_engine_anchor_needs_no_estimate_from_the_data() -> None:
+    """``K = sum(proxy) / sum(factor x proxy)`` -- fixed by the prediction.
+
+    Task 7 had to *estimate* this constant from the uncapped companies,
+    because the engine only knew factors up to scale on an effective-date
+    input.  With a first-Friday input the engine predicts absolute factors, so
+    the constant is computed from the prediction and no degree of freedom is
+    fitted to the data at all.
+    """
+    anchor = engine_anchor({"A": 0.5, "B": 1.0}, {"A": 0.5, "B": 0.5})
+    assert anchor == pytest.approx(1.0 / 0.75)
+
+
+def test_the_weight_and_factor_comparisons_are_the_same_measurement() -> None:
+    """Comparing weights and comparing anchored factors agree exactly.
+
+    ``w_pred/w_act = c_pred/c_implied`` identically, because both sides carry
+    the same denominator.  Worth pinning: it is why the document can report
+    the anchor-free weight comparison as the headline and still publish a
+    factor table, without the two disagreeing about how many figures matched.
+    """
+    proxy = {"A": 0.6, "B": 0.3, "C": 0.1}
+    factors = {"A": 0.7, "B": 1.0, "C": 1.0}
+    actual = {"A": 0.41, "B": 0.44, "C": 0.15}
+
+    predicted = predicted_weights(factors, proxy)
+    anchor = engine_anchor(factors, proxy)
+    ratios = implied_ratios(actual, proxy)
+
+    for name in proxy:
+        assert significant_figures_agreed(
+            predicted[name], actual[name]
+        ) == significant_figures_agreed(factors[name], ratios[name] / anchor)

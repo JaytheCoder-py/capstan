@@ -292,8 +292,26 @@ FUNDS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: Reconciliation dates: the first trading day after each quarterly review's
-#: effective third Friday, when the capped weights are freshly applied.
+#: effective third Friday, when the capped weights are freshly applied.  These
+#: show the *result* of a capping run.
 FIXTURE_DATES: Final[tuple[str, ...]] = ("20251222", "20260323", "20260622")
+
+#: The dates the capping factors are computed on, paired one-to-one with
+#: ``FIXTURE_DATES``.  Appendix C of the FTSE Nareit ground rules: "Prices from
+#: the close of business on the first Friday in March, June, September and
+#: December will be used."  These show the capping run's *input*, which is what
+#: makes the factor values reproducible rather than merely the capped set.
+COMPUTATION_DATES: Final[tuple[str, ...]] = ("20251205", "20260306", "20260605")
+
+#: Every (fund, date) pair ``--fixtures`` downloads.  One list rather than two
+#: flags: a reconciliation holding an effective-date file without its
+#: first-Friday partner can check which companies were capped but not by how
+#: much, so the pair is the unit worth fetching.
+FIXTURE_REQUESTS: Final[tuple[tuple[str, str], ...]] = tuple(
+    (ticker, date)
+    for ticker in FUNDS
+    for date in (*FIXTURE_DATES, *COMPUTATION_DATES)
+)
 
 _HOLDINGS_ENDPOINT: Final = (
     "https://www.blackrock.com/varnish-api/blk-one01-product-data/"

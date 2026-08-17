@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
 
-from capstan.holdings import EQUITY_ASSET_CLASS, Holding
+from capstan.holdings import EQUITY_ASSET_CLASS, Holding, parse_number
 
 #: The most significant figures worth reporting for a ratio of two floats.  A
 #: double holds about 15.95 decimal digits, so two distinct doubles can differ
@@ -648,3 +648,140 @@ def placeholder_share(records: Iterable[Holding]) -> float:
         if record.ticker.strip().lower() in PLACEHOLDER_TICKERS:
             dropped += record.market_value
     return dropped / total if total > 0.0 else 0.0
+
+
+def quantities(records: Iterable[Holding]) -> dict[str, float]:
+    """Share counts per company, summed over a company's lines.
+
+    Half of Appendix C's capping input.  For a fully replicating fund the
+    share count is proportional to the index's float-adjusted shares in issue,
+    which is the quantity the review updates -- so the *effective-date* file is
+    where the post-review share counts live.
+    """
+    counts: dict[str, float] = {}
+    for record in records:
+        if record.asset_class != EQUITY_ASSET_CLASS or record.quantity is None:
+            continue
+        if record.ticker.strip().lower() in PLACEHOLDER_TICKERS:
+            continue
+        counts[record.ticker] = counts.get(record.ticker, 0.0) + record.quantity
+    return counts
+
+
+def closing_prices(records: Iterable[Holding]) -> dict[str, float]:
+    """Closing price per company, from the file's own ``Price`` column.
+
+    The other half of the capping input: "Prices from the close of business on
+    the first Friday in March, June, September and December will be used."
+    Rows with no usable price are left out, so a caller asking for one gets a
+    refusal rather than a zero.
+    """
+    prices: dict[str, float] = {}
+    for record in records:
+        if record.asset_class != EQUITY_ASSET_CLASS:
+            continue
+        if record.ticker.strip().lower() in PLACEHOLDER_TICKERS:
+            continue
+        price = parse_number(record.raw.get("Price", ""))
+        if price is not None and price > 0.0:
+            prices[record.ticker] = price
+    return prices
+
+
+def shares_at_prices(
+    quantities: Mapping[str, float],
+    prices: Mapping[str, float],
+    names: Sequence[str],
+) -> dict[str, float]:
+    """Build Appendix C's capping input: share counts valued at given prices.
+
+    "The constituents used to calculate capping factors will be indicative
+    constituents at the quarterly review.  This will incorporate stocks
+    additions/deletions, shares in issue updates and free float adjustments.
+    Prices from the close of business on the first Friday in March, June,
+    September and December will be used."
+
+    Neither published file carries that vector on its own.  The first-Friday
+    file has the right prices against the *pre-review* share counts; the
+    effective-date file has the post-review share counts at the *wrong*
+    prices.  Multiplying across the two is the only way to reach what the
+    appendix describes, and it is why the first-Friday files are worth
+    downloading at all.
+
+    Raises:
+        ReconciliationError: a requested name has no share count or no price,
+            or the block has no positive value.  Refuse rather than drop: a
+            silently omitted constituent moves every other company's weight.
+    """
+    missing = sorted(
+        name
+        for name in names
+        if name not in quantities or name not in prices
+    )
+    if missing:
+        raise ReconciliationError(
+            "cannot value " + ", ".join(missing) + ": no share count or no "
+            "closing price for it in the files given"
+        )
+    values = {name: quantities[name] * prices[name] for name in names}
+    total = sum(values.values())
+    if not total > 0.0:
+        raise ReconciliationError(
+            f"the capping input totals {total!r}, which cannot be renormalised"
+        )
+    return {name: value / total for name, value in values.items()}
+
+
+def predicted_weights(
+    factors: Mapping[str, float], proxy: Mapping[str, float]
+) -> dict[str, float]:
+    """Run the capping-factor definition forwards: ``c_i m_i / sum_j c_j m_j``.
+
+    A capped index is a fixed set of factors floating on current market
+    values, which is what Appendix C means by "the weights within the index
+    are allowed to float intra-review".  Predicting the published weights this
+    way is what makes the comparison **anchor-free**: both sides are
+    normalised weight vectors, so no convention about the factors' scale
+    enters it.
+
+    Raises:
+        ReconciliationError: the two mappings cover different names, or the
+            weighted total is not positive.
+    """
+    missing = set(factors) ^ set(proxy)
+    if missing:
+        raise ReconciliationError(
+            "factors and proxy cover different companies: "
+            f"{', '.join(sorted(missing))}"
+        )
+    weighted = {name: factors[name] * proxy[name] for name in proxy}
+    total = sum(weighted.values())
+    if not total > 0.0:
+        raise ReconciliationError(
+            f"the factor-weighted masses total {total!r}, which cannot be "
+            "renormalised"
+        )
+    return {name: value / total for name, value in weighted.items()}
+
+
+def engine_anchor(
+    factors: Mapping[str, float], proxy: Mapping[str, float]
+) -> float:
+    """The constant relating implied ratios to factors, from the prediction.
+
+    ``K = sum(proxy) / sum(factor x proxy)``.  Task 7 had to *estimate* this
+    from the uncapped companies, because an effective-date input only pins the
+    factors up to scale.  A first-Friday input makes the engine predict
+    absolute factors, so the constant follows from the prediction and nothing
+    is fitted to the data -- the anchor degree of freedom is gone.
+
+    Raises:
+        ReconciliationError: the weighted total is not positive.
+    """
+    weighted = sum(factors[name] * proxy[name] for name in proxy)
+    if not weighted > 0.0:
+        raise ReconciliationError(
+            f"the factor-weighted masses total {weighted!r}, which cannot "
+            "anchor a ratio"
+        )
+    return sum(proxy.values()) / weighted

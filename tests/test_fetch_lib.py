@@ -6,15 +6,17 @@ network calls themselves live in ``tools/fetch_docs.py`` and
 """
 
 import json
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from fetch_lib import (
+    COMPUTATION_DATES,
     CORPUS_FILENAMES,
     DOCUMENT_URLS,
     FIXTURE_DATES,
+    FIXTURE_REQUESTS,
     FUNDS,
     LSEG_NOT_FOUND_BYTES,
     FetchError,
@@ -322,6 +324,51 @@ def test_corpus_filenames_cover_every_document_url() -> None:
 def test_funds_and_fixture_dates_are_the_documented_ones() -> None:
     assert FUNDS == {"REZ": "239545", "REM": "239543", "USRT": "239544"}
     assert FIXTURE_DATES == ("20251222", "20260323", "20260622")
+
+
+def test_the_computation_dates_are_the_first_fridays_of_the_review_months() -> None:
+    """Appendix C: "Prices from the close of business on the first Friday in
+    March, June, September and December will be used."
+
+    These are the dates the capping factors are actually computed on, which is
+    what makes them worth downloading: the effective-date files show the
+    *result* of a capping run, and only these show its *input*.  Each one is
+    checked to be the first Friday of the month its effective-date partner
+    falls in, so the pairing cannot drift.
+    """
+    assert COMPUTATION_DATES == ("20251205", "20260306", "20260605")
+
+    for effective, computation in zip(
+        FIXTURE_DATES, COMPUTATION_DATES, strict=True
+    ):
+        effective_day = date(
+            int(effective[:4]), int(effective[4:6]), int(effective[6:])
+        )
+        computation_day = date(
+            int(computation[:4]), int(computation[4:6]), int(computation[6:])
+        )
+        assert (computation_day.year, computation_day.month) == (
+            effective_day.year,
+            effective_day.month,
+        )
+        assert computation_day.weekday() == 4
+        assert computation_day.day <= 7
+
+
+def test_every_fixture_download_covers_both_date_sets() -> None:
+    """``--fixtures`` fetches the input and the output of each capping run.
+
+    Kept as one list rather than two flags: a reconciliation that has the
+    effective-date file without its first-Friday partner can only check which
+    companies were capped, not by how much, and the pairing is what makes the
+    factor values reproducible at all.
+    """
+    assert FIXTURE_REQUESTS == tuple(
+        (ticker, date)
+        for ticker in FUNDS
+        for date in (*FIXTURE_DATES, *COMPUTATION_DATES)
+    )
+    assert len(FIXTURE_REQUESTS) == len(FUNDS) * 6
 
 
 def test_holdings_url_matches_the_verified_endpoint_pattern() -> None:
