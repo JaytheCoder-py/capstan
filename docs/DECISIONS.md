@@ -657,6 +657,23 @@ and `tests/test_regulatory_properties.py::test_the_factors_are_positive_and_rebu
 pin the guarantee that replaces `factors_valid`, against masses on a
 different scale from the weights.
 
+**Carve-out (2026-08-17): this entry is about the eight six-step
+variants.** UCITS 30/18 carries no aggregate bullet, so `cap_regulatory`
+delegates it to `cap_two_level` — rule 4.3, which is what 4.2.1 states it
+as — and the result therefore carries rule 4.3's E.13 factors,
+renormalised into `(0, 1]`. So `factors_valid` is the right check for that
+one variant's output and the wrong one for the other eight, and a caller
+that branches on the convention has to branch on the variant. The choice
+above is unchanged; what is recorded here is the scope it always had and
+did not state.
+
+**Pinning test for the carve-out:**
+`tests/test_regulatory.py::test_ucits_thirty_eighteen_is_delegated_to_rule_four_three`
+— asserts that `cap_regulatory(w, UCITS_30_18)` equals `cap_two_level(w,
+0.30, 0.18)` in weights, factors and iterations, so the factors this note
+describes are exactly the ones `_engine.capping_factors` derives for rule
+4.3.
+
 ## 20. What Step 2 discards
 
 **Ambiguity:** Step 2 ends "The weights that are capped at y% in Step 1 are

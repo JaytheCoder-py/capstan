@@ -8,8 +8,8 @@ FTSE Nareit US Real Estate Capped Index Series ground rules, v3.7 (August
     stocks above 5% to not exceed 45%.  The weights within the index are
     allowed to float intra-review until the next quarterly review.
 
-Then the four stages, quoted in full because every one of them is short and
-each sentence does work:
+Then the four stages, their operative wording quoted at length because
+every one of them is short and each sentence does work:
 
     Stage one:
     If stocks from reserve lists are to be added, the weight of these stocks

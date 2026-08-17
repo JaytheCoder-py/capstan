@@ -13,7 +13,7 @@ the *algorithm* to the provider. This package implements the arithmetic, and doc
 every place the spec was ambiguous alongside the test that pins the choice.
 
 ```bash
-uv sync
+uv sync --all-extras       # --all-extras: mypy checks tools/, which imports pypdf
 uv run pytest              # 470 tests, no network
 uv run mypy --strict       # clean on src, tests and tools
 uv run ruff check .

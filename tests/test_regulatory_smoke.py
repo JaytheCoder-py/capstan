@@ -13,7 +13,11 @@ full universe is not disclosed, so the rest of the index is synthesised.
 
 Alphabet's two share lines (4.3 + 3.7 uncapped, 4.1 + 3.5 capped) are
 combined into one company, per guide section 3.2.1: "All lines of the same
-company are combined as part of the capping process."
+company are combined as part of the capping process."  The uncapped side is
+combined here by ``lines.combine_lines``, which is the call the package
+provides for that step and the reason the engine can take a plain company
+vector; the capped side is quoted already combined, because it is what the
+run is compared against rather than an input to it.
 
 **This test does not reproduce the published numbers exactly, and cannot.**
 Two facts fix that before any construction is chosen:
@@ -47,18 +51,32 @@ What the test can assert, and does:
 import pytest
 
 from capstan.invariants import aggregate_within, respects_cap, sums_to_one
+from capstan.lines import combine_lines
 from capstan.regulatory import COMBINATION_THRESHOLD, RIC, cap_regulatory
 from capstan.schemes import EPS
 
 #: The five largest companies of the Russell Top 200 Growth index at the US
-#: close on 28 June 2024, in percentage points.  Alphabet is 4.3 + 3.7.
-UNCAPPED: dict[str, float] = {
+#: close on 28 June 2024, as the *share lines* the index holds them in and in
+#: percentage points.  Alphabet is two lines; nobody else here is.
+LINES: dict[str, float] = {
     "Microsoft": 13.2,
     "Apple": 12.2,
     "Nvidia": 11.7,
-    "Alphabet": 8.0,
+    "Alphabet A": 4.3,
+    "Alphabet C": 3.7,
     "Amazon": 6.9,
 }
+
+#: Which lines belong to which company.  A line with no entry keys itself,
+#: so only the two Alphabet lines appear.
+LINE_MAP: dict[str, str] = {
+    "Alphabet A": "Alphabet",
+    "Alphabet C": "Alphabet",
+}
+
+#: The same five as *companies*, which is what rule 4.2 is written about and
+#: what the engine takes.  Alphabet is 4.3 + 3.7 = 8.0.
+UNCAPPED: dict[str, float] = combine_lines(LINES, LINE_MAP)
 
 #: The same five in the RIC Capped index on the same date.  Alphabet is
 #: 4.1 + 3.5, and the five total 47.6 against the parent's 52.0.

@@ -69,7 +69,33 @@ class CapScheme:
 
 @dataclass(frozen=True)
 class CapResult:
-    """The output of a capping engine run."""
+    """The output of a capping engine run.
+
+    ``factors`` are in whichever convention the engine's own rule
+    publishes, and the two conventions in use here are not
+    interchangeable.  Rules 4.3, 4.4 and 4.5 and Appendix C return the
+    renormalised one ``invariants.factors_valid`` asserts — ``(0, 1]``,
+    with ``1.0`` meaning the company's mass was not scaled down — subject to
+    ``_engine.capping_factors``'s all-pinned fallback, which the rule 4.5
+    ladder does reach: with no free company left to anchor on, the company
+    held back least is put on exactly ``1.0`` even though it was reduced.
+    Rule 4.2 returns E.12's ``final / original`` instead, which exceeds 1
+    for every company its capping lifted, and MSCI 10/40 returns that same
+    ratio for the same reason; rule 4.2's UCITS 30/18 variant is the
+    exception to its own rule, because it is rule 4.3 and carries rule
+    4.3's factors.  DECISIONS.md sections 13, 19 and 30.
+
+    ``iterations`` counts whatever the engine's rule calls a step, so it
+    is comparable within an engine and not across them: redistribution
+    rounds for rules 4.3 and 4.4, and for Appendix C's stages 2 and 4;
+    stage 1's rounds plus the ladder sub-stages that actually moved
+    weight, for rule 4.5; step 1's rounds plus step 3's and step 4's E.3
+    rounds where those run, for rule 4.2 — again except UCITS 30/18, which
+    counts rule 4.3's rounds because it runs rule 4.3; and the number of
+    pivot combinations explored for MSCI 10/40, which has no convergence
+    loop to count rounds of.  Each engine's own docstring carries the
+    detail.
+    """
 
     weights: dict[str, float]
     factors: dict[str, float]

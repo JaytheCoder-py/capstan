@@ -56,11 +56,14 @@ renormalisation, and the aggregate target can only ever be breached from
 outside the top group (DECISIONS.md section 25).
 
 Three things this rule does that the other engines do not, worth knowing
-before calling it:
+before calling it.  All three describe the eight six-step variants; UCITS
+30/18 behaves exactly as rule 4.3 behaves, because it *is* rule 4.3:
 
 * Its capping factors are ``final / uncapped`` and routinely exceed 1.  Do
   not run ``invariants.factors_valid`` over them -- see DECISIONS.md
-  section 19 and ``invariants.factors_positive``.
+  section 19 and ``invariants.factors_positive``.  UCITS 30/18 carries the
+  renormalised ``(0, 1]`` factors ``cap_two_level`` returns instead, and
+  ``factors_valid`` is the check that applies to that one.
 * It can return an index that misses the aggregate target, in two
   documented situations: below the variant's company count, where the guide
   tells it to (Step 1), and where step 5 has too few companies to carry
@@ -194,7 +197,9 @@ def cap_regulatory(
     is not the ``(0, 1]`` convention of rules 4.3, 4.4 and 4.5, so
     ``invariants.factors_valid`` does not apply to this engine's output;
     use ``factors_positive`` with ``factors_reproduce_weights``.
-    DECISIONS.md section 19.
+    DECISIONS.md section 19.  **Except for UCITS 30/18**, which is not this
+    procedure at all: ``cap_two_level`` returns rule 4.3's renormalised
+    ``(0, 1]`` factors, and ``factors_valid`` is what applies to those.
 
     **The returned weights can miss the capping target, and the caller has
     to check.**  Rule 4.2 has two exits that publish a breach on purpose.
@@ -208,7 +213,10 @@ def cap_regulatory(
     25).  The last line of ``CapResult.trace`` states the outcome on every
     exit, as ``target met`` or ``target NOT met``; a caller publishing a
     regulated index should assert it, or re-check the weights with
-    ``invariants.respects_cap`` and ``invariants.aggregate_within``.
+    ``invariants.respects_cap`` and ``invariants.aggregate_within``.  Both
+    those exits and that trace line belong to the six-step procedure:
+    UCITS 30/18 has no aggregate target to miss, and ``cap_two_level``'s
+    trace is its redistribution rounds and carries no outcome line at all.
     """
     validate_weight_vector(weights)
     if variant.aggregate_cap is None or variant.largest_company_cap is not None:
