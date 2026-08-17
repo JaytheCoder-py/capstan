@@ -436,20 +436,49 @@ def proportionality_residual(
 
 
 @dataclass(frozen=True)
-class Breach:
-    """One constraint the published holdings file does not satisfy.
+class Standing:
+    """Where a published index sits against one of Appendix C's constraints.
 
-    ``relative_return`` is the part that makes the breach interpretable: the
-    published file is the capping's output plus a fortnight of price movement,
-    so a breach measures drift rather than a broken rule, and the honest way
-    to report it is as the outperformance that would produce it.
+    Reported whether or not the constraint is breached, because the compliant
+    side carries the evidence: how *close* a published index sits to a limit it
+    does not breach is what confirms the limit is really 22.5% or 45%.  A table
+    that prints only "within" cannot show that, and forces the number to be
+    typed by hand somewhere else.
+
+    ``excess`` is signed -- positive is a breach, negative or zero a margin --
+    and ``relative_return`` is the relative price move that carries the limit
+    to the observed weight.  It is ``None`` for the two degenerate blocks that
+    have no such move: nothing over the threshold, and everything over it.
     """
 
     name: str
     weight: float
     limit: float
     excess: float
-    relative_return: float
+    relative_return: float | None
+    breached: bool
+
+
+@dataclass(frozen=True)
+class Separation:
+    """The gap between the companies an engine capped and those it did not.
+
+    The engine's claim to have identified the right companies from a published
+    file is only as strong as this gap: if the least-deviating company it
+    capped sits closer to the uncapped block than the most-deviating company it
+    left alone, no threshold separates the two sets and the claim is not
+    supported by that date's data.
+    """
+
+    least_capped: str
+    least_capped_deviation: float
+    largest_uncapped: str
+    largest_uncapped_deviation: float
+
+    @property
+    def separated(self) -> bool:
+        """Whether every capped company deviates more than every free one."""
+        return self.least_capped_deviation > self.largest_uncapped_deviation
 
 
 @dataclass(frozen=True)
@@ -471,49 +500,105 @@ class FactorRow:
     figures: int
 
 
-def individual_breaches(
-    weights: Mapping[str, float], cap: float
-) -> list[Breach]:
-    """Companies over ``cap``, heaviest first, with the drift that explains it.
-
-    A weight sitting exactly on the cap is compliant (DECISIONS.md section 2),
-    which matters here: the capped names land on the cap exactly at the
-    snapshot, so a strict comparison is what distinguishes drift from nothing
-    having happened.
+def _standing(name: str, weight: float, limit: float) -> Standing:
+    """Assemble a ``Standing``, leaving the relative return out where it has
+    no meaning: a block holding none of the index cannot move, and one holding
+    all of it has no rest-of-index to move against.
     """
-    return [
-        Breach(
-            name=name,
-            weight=weights[name],
-            limit=cap,
-            excess=weights[name] - cap,
-            relative_return=relative_return_for_weight(cap, weights[name]),
-        )
-        for name in sorted(weights, key=lambda name: -weights[name])
-        if weights[name] > cap
-    ]
+    move: float | None = None
+    if 0.0 < weight < 1.0 and 0.0 < limit < 1.0:
+        move = relative_return_for_weight(limit, weight)
+    return Standing(
+        name=name,
+        weight=weight,
+        limit=limit,
+        excess=weight - limit,
+        relative_return=move,
+        breached=weight > limit,
+    )
 
 
-def aggregate_breach(
+def individual_standings(
+    weights: Mapping[str, float], cap: float
+) -> list[Standing]:
+    """Every company over ``cap``, heaviest first -- or the heaviest company.
+
+    Where nothing breaches, the single heaviest company is returned with its
+    margin, so the table always publishes an observed number.  A weight sitting
+    exactly on the cap is within it (DECISIONS.md section 2), which matters
+    here: capped names land on the cap exactly at the snapshot, so a strict
+    comparison is what distinguishes drift from nothing having happened.
+
+    Raises:
+        ReconciliationError: ``weights`` is empty.
+    """
+    if not weights:
+        raise ReconciliationError("no companies to measure against the cap")
+    ranked = sorted(weights, key=lambda name: -weights[name])
+    breaching = [name for name in ranked if weights[name] > cap]
+    reported = breaching or ranked[:1]
+    return [_standing(name, weights[name], cap) for name in reported]
+
+
+def aggregate_standing(
     weights: Mapping[str, float], threshold: float, limit: float
-) -> Breach | None:
-    """The companies over ``threshold`` when they outweigh ``limit``, else None.
+) -> Standing:
+    """Where the companies over ``threshold`` sit against ``limit``.
 
     Appendix C's second constraint: "all stocks above 5% to not exceed 45%".
-    The block breaches as a block, so the block carries the relative return --
-    how far the companies over the threshold had to outrun the ones under it.
+    Returned whether or not it breaches -- see ``Standing`` for why the
+    compliant case is the one that carries the evidence.
     """
-    block = [name for name, weight in weights.items() if weight > threshold]
-    total = sum(weights[name] for name in block)
-    if total <= limit:
-        return None
-    return Breach(
-        name=", ".join(sorted(block, key=lambda name: -weights[name])),
-        weight=total,
-        limit=limit,
-        excess=total - limit,
-        relative_return=relative_return_for_weight(limit, total),
+    block = sorted(
+        (name for name, weight in weights.items() if weight > threshold),
+        key=lambda name: -weights[name],
     )
+    return _standing(
+        ", ".join(block) if block else "(none)",
+        sum(weights[name] for name in block),
+        limit,
+    )
+
+
+def separation(
+    implied: Mapping[str, float],
+    capped: Sequence[str],
+    uncapped: Sequence[str],
+) -> Separation:
+    """Measure the gap between the capped and uncapped groups' deviations.
+
+    Deviation is ``|implied - 1|``: the uncapped companies should sit on 1 and
+    the capped ones away from it.  Returning the two extremes by name lets the
+    document name its own counterexample where the groups overlap, instead of
+    asserting a separation the numbers do not support.
+
+    Raises:
+        ReconciliationError: either group is empty, or a name has no implied
+            factor.
+    """
+    if not capped:
+        raise ReconciliationError(
+            "no capped companies, so there is no separation to measure"
+        )
+    if not uncapped:
+        raise ReconciliationError(
+            "no uncapped companies, so there is no separation to measure"
+        )
+    absent = [name for name in (*capped, *uncapped) if name not in implied]
+    if absent:
+        raise ReconciliationError(
+            f"no implied factor for {', '.join(sorted(absent))}"
+        )
+
+    def furthest(names: Sequence[str], pick: str) -> tuple[str, float]:
+        deviations = {name: abs(implied[name] - 1.0) for name in names}
+        chooser = min if pick == "min" else max
+        winner = chooser(deviations, key=lambda name: deviations[name])
+        return winner, deviations[winner]
+
+    least, least_deviation = furthest(capped, "min")
+    largest, largest_deviation = furthest(uncapped, "max")
+    return Separation(least, least_deviation, largest, largest_deviation)
 
 
 def factor_rows(

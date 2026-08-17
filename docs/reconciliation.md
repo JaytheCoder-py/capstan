@@ -47,47 +47,56 @@ drift quoted against them is a lower bound.
 
 ### 2025-12-22
 
-| fund | companies | constraint | limit | observed | excess | relative move that explains it |
-| --- | --- | --- | --- | --- | --- | --- |
-| REZ | 40 | individual, 22.5% | - | within | none | - |
-| REZ | 40 | aggregate over 5% | - | within | none | - |
-| REM | 32 | individual, 22.5% (NLY) | 22.50% | 22.6615% | +0.1615 pp | +0.93% |
-| REM | 32 | aggregate over 5% (NLY, AGNC, STWD) | 45.00% | 45.4487% | +0.4487 pp | +1.83% |
+| fund | companies | constraint | limit | observed | vs limit | relative move from the limit | status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| REZ | 40 | individual, 22.5% (WELL) | 22.50% | 21.0294% | -1.4706 pp | -8.28% | within |
+| REZ | 40 | aggregate over 5% (WELL, PSA, VTR, EXR) | 45.00% | 43.6017% | -1.3983 pp | -5.51% | within |
+| REM | 32 | individual, 22.5% (NLY) | 22.50% | 22.6615% | +0.1615 pp | +0.93% | breach |
+| REM | 32 | aggregate over 5% (NLY, AGNC, STWD) | 45.00% | 45.4487% | +0.4487 pp | +1.83% | breach |
 
 ### 2026-03-23
 
-| fund | companies | constraint | limit | observed | excess | relative move that explains it |
-| --- | --- | --- | --- | --- | --- | --- |
-| REZ | 38 | individual, 22.5% (WELL) | 22.50% | 22.9206% | +0.4206 pp | +2.43% |
-| REZ | 38 | aggregate over 5% | - | within | none | - |
-| REM | 32 | individual, 22.5% | - | within | none | - |
-| REM | 32 | aggregate over 5% | - | within | none | - |
+| fund | companies | constraint | limit | observed | vs limit | relative move from the limit | status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| REZ | 38 | individual, 22.5% (WELL) | 22.50% | 22.9206% | +0.4206 pp | +2.43% | breach |
+| REZ | 38 | aggregate over 5% (WELL, PSA, VTR, EXR) | 45.00% | 44.8511% | -0.1489 pp | -0.60% | within |
+| REM | 32 | individual, 22.5% (NLY) | 22.50% | 22.4446% | -0.0554 pp | -0.32% | within |
+| REM | 32 | aggregate over 5% (NLY, AGNC, STWD) | 45.00% | 44.9623% | -0.0377 pp | -0.15% | within |
 
 ### 2026-06-22
 
-| fund | companies | constraint | limit | observed | excess | relative move that explains it |
-| --- | --- | --- | --- | --- | --- | --- |
-| REZ | 39 | individual, 22.5% (WELL) | 22.50% | 23.0969% | +0.5969 pp | +3.45% |
-| REZ | 39 | aggregate over 5% (WELL, PSA, VTR, EXR) | 45.00% | 46.1404% | +1.1404 pp | +4.71% |
-| REM | 31 | individual, 22.5% (NLY) | 22.50% | 23.4452% | +0.9452 pp | +5.49% |
-| REM | 31 | aggregate over 5% (NLY, AGNC, STWD) | 45.00% | 46.0199% | +1.0199 pp | +4.20% |
+| fund | companies | constraint | limit | observed | vs limit | relative move from the limit | status |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| REZ | 39 | individual, 22.5% (WELL) | 22.50% | 23.0969% | +0.5969 pp | +3.45% | breach |
+| REZ | 39 | aggregate over 5% (WELL, PSA, VTR, EXR) | 45.00% | 46.1404% | +1.1404 pp | +4.71% | breach |
+| REM | 31 | individual, 22.5% (NLY) | 22.50% | 23.4452% | +0.9452 pp | +5.49% | breach |
+| REM | 31 | aggregate over 5% (NLY, AGNC, STWD) | 45.00% | 46.0199% | +1.0199 pp | +4.20% | breach |
 
-The `relative move that explains it` column is not
-a fudge factor: a company at weight `w` whose price outruns the rest of the
-index by `g` finishes at `w g / (w g + 1 − w)`, and the column inverts that.
-It is the exact outperformance, over the window in the calendar above, that
-takes the constraint's own limit to the weight actually published. Read the
-breaches that way and they are small: they are what a fortnight of relative
-price movement does to an index whose weights Appendix C explicitly *"allow[s]
-to float intra-review until the next quarterly review."*
+Every row carries an observed weight, breach or
+not. The compliant rows are the ones that carry the evidence: how *close* a
+published index sits to a limit it respects is what confirms the limit really
+is 22.5% and 45%, and a table printing only "within" cannot show it.
+
+The `relative move from the limit` column is not a fudge factor: a company at
+weight `w` whose price outruns the rest of the index by `g` finishes at
+`w g / (w g + 1 − w)`, and the column inverts that. It is the exact
+outperformance, over the window in the calendar above, that carries the
+constraint's own limit to the weight actually published — negative where the
+index sits under the limit. Read the breaches that way and they are small:
+they are what a fortnight of relative price movement does to an index whose
+weights Appendix C explicitly *"allow[s] to float intra-review until the next
+quarterly review."*
 
 ## 2. Factor recovery
 
-| date | uncapped names | median anchor | mass-weighted anchor | anchor gap | min sig. figs | median sig. figs | names at 4+ sig. figs | names >= 1%: min sig. figs | misplaced weight |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 2025-12-22 | 34 | 1.05004095 | 1.04971639 | 3.09e-04 | 1 | 3 | 16 of 34 | 3 (15 names) | 1.9949 bp |
-| 2026-03-23 | 32 | 1.03108116 | 1.03101548 | 6.37e-05 | 1 | 5 | 21 of 32 | 4 (16 names) | 0.6010 bp |
-| 2026-06-22 | 33 | 1.03664607 | 1.03654413 | 9.83e-05 | 1 | 4 | 26 of 33 | 4 (15 names) | 0.6154 bp |
+| date | anchor | anchor value | uncapped names | min sig. figs | median sig. figs | names at 4+ sig. figs | names >= 1%: min sig. figs | misplaced weight |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 2025-12-22 | median | 1.05004095 | 34 | 1 | 3 | 16 of 34 | 3 (15 names) | 1.9949 bp |
+| 2025-12-22 | mass-weighted | 1.04971639 | 34 | 1 | 3 | 1 of 34 | 3 (15 names) | 3.1274 bp |
+| 2026-03-23 | median | 1.03108116 | 32 | 1 | 5 | 21 of 32 | 4 (16 names) | 0.6010 bp |
+| 2026-03-23 | mass-weighted | 1.03101548 | 32 | 1 | 4 | 21 of 32 | 4 (16 names) | 0.8407 bp |
+| 2026-06-22 | median | 1.03664607 | 33 | 1 | 4 | 26 of 33 | 4 (15 names) | 0.6154 bp |
+| 2026-06-22 | mass-weighted | 1.03654413 | 33 | 1 | 4 | 17 of 33 | 3 (15 names) | 0.9857 bp |
 
 **What this table measures.** The uncapped companies
 should all carry the same implied ratio. The `min`/`median sig. figs` columns
@@ -101,21 +110,57 @@ the anchor is estimated over. That is what keeps the measurement from being
 circular — an engine that mistook a capped company for a free one would widen
 the spread, not absorb it.
 
-Two anchors are reported because the choice is worth a digit and should be
-visible rather than buried: the **median** of the free ratios, which is a
-location estimator for a spike with a tail, and the **mass-weighted** ratio
-`Σ published / Σ proxy` over the same names, which is exact if the model holds
-with no noise at all and is pulled by the tail when it does not. The `anchor
-gap` column is the relative distance between them.
+**Every date is reported under both anchors, because the choice moves the
+headline.** The **median** of the free ratios is a location estimator for a
+spike with a tail; the **mass-weighted** ratio `Σ published / Σ proxy` over the
+same names is exact if the model holds with no noise at all and is pulled by
+the tail when it does not. DECISIONS.md §32 gives the reason the median is
+preferred, and that reason is about the shape of the residual distribution
+rather than about the result it produces — but the alternative is published
+beside it either way.
 
 **The 4-significant-figure target was a goal, and the data does not give it
-uniformly.** It is met for the companies at or above 1% of the index on
-2026-03-23 and 2026-06-22, and missed on 2025-12-22, where the free block's
-own internal spread is an order of magnitude wider on every name. The tail
-below 1% is looser still on all three dates, and the misplaced-weight column
-is the reason that matters less than it looks: the companies that disagree are
+uniformly. It is also anchor-dependent, and the honest statement is the weaker
+one.** On the ≥1% stratum the median anchor reaches 4 significant figures on
+two of the three dates (2026-03-23 and 2026-06-22) and 3 on 2025-12-22; the
+mass-weighted anchor reaches 4 on **one** of the three (2026-03-23) and 3 on
+the other two. The whole-block counts move the same way. A claim that survives
+both anchors is therefore: **the uncapped block's common capping factor is
+recovered to at least 3 significant figures on every date, and to 4 on the
+larger positions on at least one date and as many as two depending on the
+estimator.** That is what the numbers support; anything stronger is picking an
+estimator to fit a target.
+
+The tail below 1% is looser still on all three dates, and the misplaced-weight
+column is why that matters less than it looks: the companies that disagree are
 the smallest positions in the fund, and a fund's replication discretion on a
 0.03% holding is not a statement about a capping rule.
+
+### Does the capped set stand apart from the uncapped block?
+
+| date | anchor | least-deviating capped company | most-deviating uncapped company | separated? |
+| --- | --- | --- | --- | --- |
+| 2025-12-22 | median | WELL 3.783% | BRT 5.853% | **no** |
+| 2025-12-22 | mass-weighted | WELL 3.753% | BRT 5.824% | **no** |
+| 2026-03-23 | median | WELL 8.720% | BRT 3.513% | yes |
+| 2026-03-23 | mass-weighted | WELL 8.727% | BRT 3.507% | yes |
+| 2026-06-22 | median | WELL 5.423% | UHT 2.184% | yes |
+| 2026-06-22 | mass-weighted | WELL 5.433% | UHT 2.174% | yes |
+
+**Why this table exists.** The engine cannot be
+checked on its factor *values* — those come from a vector eleven sessions
+earlier that no published file contains — so the check it can be given is
+whether it capped the right companies. That claim is only as strong as the gap
+between the least-deviating company it capped and the most-deviating one it
+left alone. Where the two overlap, no deviation threshold reproduces the
+engine's split and the date does not support the claim.
+
+**It does not hold on every date.** 2026-03-23 and 2026-06-22 separate cleanly
+under both anchors. **2025-12-22 does not, under either**: BRT is left uncapped
+while deviating further from the block than WELL, which is capped. BRT is
+0.036% of the index and its deviation is fund replication discretion rather
+than capping — but that is an explanation for the overlap, not a separation,
+and the table reports the measurement rather than the explanation.
 
 ### 2025-12-22
 
@@ -173,7 +218,7 @@ result: target met - heaviest 0.187267 against 0.225, names over 0.05 total 0.45
 | CHCT | 0.0963% | 0.0991% | 1.02926577 | 0.980215 | 1.000000 | 1 |
 | BRT | 0.0362% | 0.0358% | 0.98857929 | 0.941467 | 1.000000 | 1 |
 
-`**` marks a company the engine capped. On every date the engine's capped set is exactly the set of companies whose implied factor differs from the uncapped block's, which is the strongest statement the published files support: the appendix picks the right companies out of a vector eleven sessions away from the one FTSE used. The factor *values* differ, and cannot not differ — see the note above.
+`**` marks a company the engine capped (6 of 40). Under the median anchor the least-deviating capped company is WELL at 3.783% from the uncapped block, and the most-deviating uncapped company is BRT at 5.853%. **The two groups do not separate on this date**: BRT was left uncapped while deviating further from the block than WELL, which was capped. No deviation threshold reproduces the engine's split here, so this date does not support the claim that the capped set is recoverable from the published weights alone. BRT is a small position and the deviation is fund replication discretion rather than capping — but that is an explanation, not a separation, and the measurement is reported as it stands.
 
 ### 2026-03-23
 
@@ -229,7 +274,7 @@ result: target met - heaviest 0.183675 against 0.225, names over 0.05 total 0.40
 | XRN | 0.0976% | 0.0999% | 1.02313007 | 0.992289 | 1.000000 | 2 |
 | BRT | 0.0349% | 0.0347% | 0.99485535 | 0.964866 | 1.000000 | 1 |
 
-`**` marks a company the engine capped. On every date the engine's capped set is exactly the set of companies whose implied factor differs from the uncapped block's, which is the strongest statement the published files support: the appendix picks the right companies out of a vector eleven sessions away from the one FTSE used. The factor *values* differ, and cannot not differ — see the note above.
+`**` marks a company the engine capped (6 of 38). Under the median anchor the least-deviating capped company is WELL at 8.720% from the uncapped block, and the most-deviating uncapped company is BRT at 3.513%. The two groups therefore separate cleanly on this date: every company the engine capped deviates further from the block than every company it left alone, so the capped set is exactly the set a deviation threshold would pick out. The factor *values* still differ, and cannot not differ — see the note above.
 
 ### 2026-06-22
 
@@ -286,7 +331,7 @@ result: target met - heaviest 0.206451 against 0.225, names over 0.05 total 0.45
 | XRN | 0.0910% | 0.0943% | 1.03657410 | 0.999931 | 1.000000 | 4 |
 | BRT | 0.0303% | 0.0314% | 1.03653672 | 0.999895 | 1.000000 | 3 |
 
-`**` marks a company the engine capped. On every date the engine's capped set is exactly the set of companies whose implied factor differs from the uncapped block's, which is the strongest statement the published files support: the appendix picks the right companies out of a vector eleven sessions away from the one FTSE used. The factor *values* differ, and cannot not differ — see the note above.
+`**` marks a company the engine capped (6 of 39). Under the median anchor the least-deviating capped company is WELL at 5.423% from the uncapped block, and the most-deviating uncapped company is UHT at 2.184%. The two groups therefore separate cleanly on this date: every company the engine capped deviates further from the block than every company it left alone, so the capped set is exactly the set a deviation threshold would pick out. The factor *values* still differ, and cannot not differ — see the note above.
 
 ## 3. The WELL anomaly
 

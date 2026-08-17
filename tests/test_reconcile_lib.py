@@ -18,13 +18,13 @@ import pytest
 from reconcile_lib import (
     RATIO_CEILING_FIGURES,
     ReconciliationError,
-    aggregate_breach,
+    aggregate_standing,
     anchor_ratio,
     duplicate_tickers,
     factor_rows,
     first_friday,
     implied_ratios,
-    individual_breaches,
+    individual_standings,
     market_value_weights,
     mass_weighted_anchor,
     placeholder_share,
@@ -32,6 +32,7 @@ from reconcile_lib import (
     proportionality_residual,
     proxy_weights,
     relative_return_for_weight,
+    separation,
     significant_figures_agreed,
     third_friday,
     weekday_sessions_between,
@@ -428,50 +429,143 @@ def test_proportionality_residual_requires_matching_positive_vectors() -> None:
 # --- constraint reporting ---------------------------------------------------
 
 
-def test_individual_breaches_report_the_excess_and_what_would_explain_it() -> None:
+def test_individual_standings_report_every_company_over_the_cap() -> None:
     """Appendix C: "no greater than 22.5% cap in any stock".
 
     A published holdings file is not the vector the capping saw -- it is that
-    vector plus a fortnight of price movement -- so a breach is a measurement
-    of drift, not of a broken rule.  Each breach therefore carries both the
-    shortfall in weight and the relative outperformance that accounts for it.
+    vector plus eleven sessions of price movement -- so a breach measures
+    drift, not a broken rule.  Each standing therefore carries both the
+    distance from the limit and the relative outperformance that accounts for
+    it.
     """
     weights = {"A": 0.2292, "B": 0.30} | tail(0.4708, 14)
-    breaches = individual_breaches(weights, 0.225)
+    standings = individual_standings(weights, 0.225)
 
-    assert [breach.name for breach in breaches] == ["B", "A"]
-    assert breaches[1].excess == pytest.approx(0.0042)
-    assert breaches[1].relative_return == pytest.approx(1.024218, rel=1e-6)
-
-
-def test_individual_breaches_are_empty_on_a_compliant_vector() -> None:
-    """A weight sitting exactly on the cap is compliant, per DECISIONS.md §2."""
-    weights = {"A": 0.225, "B": 0.225, "C": 0.225} | tail(0.325, 10)
-    assert individual_breaches(weights, 0.225) == []
+    assert [standing.name for standing in standings] == ["B", "A"]
+    assert all(standing.breached for standing in standings)
+    assert standings[1].excess == pytest.approx(0.0042)
+    assert standings[1].relative_return == pytest.approx(1.024218, rel=1e-6)
 
 
-def test_the_aggregate_breach_measures_the_block_over_the_threshold() -> None:
+def test_individual_standings_report_the_margin_when_nothing_breaches() -> None:
+    """A compliant constraint still has a number, and it is the useful one.
+
+    Reporting only "within" makes the strongest evidence in the whole
+    reconciliation unpublishable: how *close* the published index sits to a
+    limit it does not breach is what confirms the limit is really 22.5%.  So
+    the heaviest company is reported with its margin, and the standing says it
+    did not breach rather than the table saying nothing.
+    """
+    weights = {"A": 0.2246, "B": 0.20} | tail(0.5754, 14)
+    standings = individual_standings(weights, 0.225)
+
+    assert [standing.name for standing in standings] == ["A"]
+    assert standings[0].breached is False
+    assert standings[0].weight == pytest.approx(0.2246)
+    assert standings[0].excess == pytest.approx(-0.0004)
+    assert standings[0].relative_return is not None
+    assert standings[0].relative_return < 1.0
+
+
+def test_a_weight_exactly_on_the_cap_is_within_it() -> None:
+    """DECISIONS.md section 2: capped names land on the cap exactly."""
+    standings = individual_standings({"A": 0.225} | tail(0.775, 20), 0.225)
+    assert standings[0].breached is False
+    assert standings[0].excess == pytest.approx(0.0)
+
+
+def test_the_aggregate_standing_reports_the_block_whether_or_not_it_breaches() -> None:
     """Appendix C: "all stocks above 5% to not exceed 45%".
 
-    The block is what breaches, so the block is what carries the relative
-    return: the number reported is how far the companies over 5% had to
-    outrun the ones under it.
+    The block breaches as a block, so the block carries the relative return.
+    Asserted on both sides of the limit, because the compliant side is the
+    one the reconciliation's confirmation of the rule rests on.
     """
-    weights = {"A": 0.2310, "B": 0.0960, "C": 0.0764, "D": 0.0581} | tail(0.5385, 14)
-    breach = aggregate_breach(weights, 0.05, 0.45)
-
-    assert breach is not None
+    over = {"A": 0.2310, "B": 0.0960, "C": 0.0764, "D": 0.0581} | tail(0.5385, 14)
+    breach = aggregate_standing(over, 0.05, 0.45)
+    assert breach.breached is True
     assert breach.name == "A, B, C, D"
     assert breach.weight == pytest.approx(0.4615)
     assert breach.excess == pytest.approx(0.0115)
-    assert breach.relative_return == pytest.approx(
-        relative_return_for_weight(0.45, 0.4615)
-    )
+
+    under = {"A": 0.2144, "B": 0.0960, "C": 0.0764, "D": 0.0581} | tail(0.5551, 14)
+    margin = aggregate_standing(under, 0.05, 0.45)
+    assert margin.breached is False
+    assert margin.weight == pytest.approx(0.4449)
+    assert margin.excess == pytest.approx(-0.0051)
 
 
-def test_the_aggregate_breach_is_none_when_the_block_is_within_the_limit() -> None:
+def test_the_aggregate_standing_is_within_when_the_block_sits_on_the_limit() -> None:
     """Exactly on the limit is compliant, which rule 4.5's own fixpoint needs."""
-    assert aggregate_breach({"A": 0.45} | tail(0.55, 14), 0.05, 0.45) is None
+    standing = aggregate_standing({"A": 0.45} | tail(0.55, 14), 0.05, 0.45)
+    assert standing.breached is False
+    assert standing.weight == pytest.approx(0.45)
+
+
+def test_the_aggregate_standing_handles_an_empty_and_a_total_block() -> None:
+    """Two degenerate blocks that have no relative return to report.
+
+    With nothing over the threshold there is no block to move, and with
+    everything over it there is no rest-of-index to move against.  Both are
+    reported as standings with no relative return rather than crashing the
+    document that contains them.
+    """
+    empty = aggregate_standing(tail(1.0, 40), 0.05, 0.45)
+    assert empty.weight == 0.0
+    assert empty.breached is False
+    assert empty.relative_return is None
+
+    total = aggregate_standing({"A": 0.6, "B": 0.4}, 0.05, 0.45)
+    assert total.weight == pytest.approx(1.0)
+    assert total.breached is True
+    assert total.relative_return is None
+
+
+# --- capped/uncapped separation ---------------------------------------------
+
+
+def test_separation_measures_the_gap_between_the_two_groups() -> None:
+    """Does the capped set stand apart from the uncapped block, or not?
+
+    The engine's claim to have identified the right companies is only as good
+    as the gap between the least-deviating company it capped and the
+    most-deviating one it left alone.  Where the two overlap, no threshold
+    separates the sets and the claim is not supported -- which is the case on
+    one of the three real dates, so this is measured and reported rather than
+    asserted in prose.
+    """
+    implied = {"W": 1.0872, "P": 0.8955, "S": 1.0001, "B": 0.9649}
+    result = separation(implied, capped=["W", "P"], uncapped=["S", "B"])
+
+    # The *least*-deviating capped company is W at 8.72%, not P at 10.45%:
+    # the gap that matters is the narrowest one the capped set offers.
+    assert result.least_capped == "W"
+    assert result.least_capped_deviation == pytest.approx(0.0872)
+    assert result.largest_uncapped == "B"
+    assert result.largest_uncapped_deviation == pytest.approx(0.0351)
+    assert result.separated is True
+
+
+def test_separation_reports_an_overlap_rather_than_hiding_it() -> None:
+    """The 2025-12-22 shape: a capped company inside the uncapped spread.
+
+    WELL is capped at 3.78% from the block while BRT is left alone at 5.85%,
+    so any threshold admitting WELL admits BRT.  The measurement says so.
+    """
+    implied = {"WELL": 0.962174, "REST": 1.00001, "BRT": 0.941467}
+    result = separation(implied, capped=["WELL"], uncapped=["REST", "BRT"])
+
+    assert result.least_capped == "WELL"
+    assert result.largest_uncapped == "BRT"
+    assert result.separated is False
+
+
+def test_separation_needs_both_groups_to_be_non_empty() -> None:
+    """With nothing capped, or nothing free, there is no gap to measure."""
+    with pytest.raises(ReconciliationError, match="capped"):
+        separation({"A": 1.0}, capped=[], uncapped=["A"])
+    with pytest.raises(ReconciliationError, match="uncapped"):
+        separation({"A": 0.9}, capped=["A"], uncapped=[])
 
 
 # --- per-name factor rows ---------------------------------------------------

@@ -48,21 +48,23 @@ from typing import Final
 
 from fetch_lib import holdings_filename
 from reconcile_lib import (
-    Breach,
     FactorRow,
-    aggregate_breach,
+    Separation,
+    Standing,
+    aggregate_standing,
     anchor_ratio,
     duplicate_tickers,
     factor_rows,
     first_friday,
     implied_ratios,
-    individual_breaches,
+    individual_standings,
     market_value_weights,
     mass_weighted_anchor,
     placeholder_share,
     price_disagreements,
     proportionality_residual,
     proxy_weights,
+    separation,
     significant_figures_agreed,
     third_friday,
     weekday_sessions_between,
@@ -104,21 +106,46 @@ class ConstraintCheck:
 
     fund: str
     companies: int
-    individual: list[Breach]
-    aggregate: Breach | None
+    individual: list[Standing]
+    aggregate: Standing
     duplicate_lines: dict[str, int]
 
 
 @dataclass(frozen=True)
+class AnchorView:
+    """The whole recovery result under one choice of anchor.
+
+    Both anchors get one of these, and both are published.  The choice moves
+    the headline -- on 2026-06-22 it is the difference between four
+    significant figures on the >=1% stratum and three -- so burying the
+    alternative would be exactly the kind of claim this reconciliation is
+    supposed to refuse to make.
+    """
+
+    label: str
+    anchor: float
+    figures: dict[str, int]
+    stratum: list[str]
+    separation: Separation
+    misplaced_basis_points: float
+
+    def at_least(self, target: int) -> int:
+        """How many uncapped companies reach ``target`` significant figures."""
+        return sum(1 for count in self.figures.values() if count >= target)
+
+    def stratum_minimum(self) -> int:
+        """The worst agreement among the companies above the size stratum."""
+        return min(self.figures[name] for name in self.stratum)
+
+
+@dataclass(frozen=True)
 class FactorRecovery:
-    """The factor comparison for one date, with its anchors and its spread."""
+    """The factor comparison for one date, under both anchors."""
 
     rows: list[FactorRow]
     uncapped: list[str]
-    median_anchor: float
-    mass_anchor: float
-    figures: dict[str, int]
-    misplaced_basis_points: float
+    capped: list[str]
+    views: list[AnchorView]
     price_mismatches: list[str]
     basis_residual: float
     parent_duplicate_lines: dict[str, int]
@@ -160,8 +187,8 @@ def check_constraints(
         ConstraintCheck(
             fund=fund,
             companies=len(weights),
-            individual=individual_breaches(weights, INDIVIDUAL_CAP),
-            aggregate=aggregate_breach(
+            individual=individual_standings(weights, INDIVIDUAL_CAP),
+            aggregate=aggregate_standing(
                 weights, GROUP_ENTRY_THRESHOLD, GROUP_AGGREGATE_CAP
             ),
             duplicate_lines=duplicate_tickers(records),
@@ -188,10 +215,35 @@ def recover_factors(
     proxy = proxy_weights(parent, list(published))
     result = cap_nareit(proxy)
     uncapped = [name for name, factor in result.factors.items() if factor == 1.0]
+    capped = [name for name in published if name not in uncapped]
 
     ratios = implied_ratios(published, proxy)
-    median = anchor_ratio(ratios, uncapped)
-    rows = factor_rows(published, proxy, result.factors, median)
+    stratum = [name for name in uncapped if proxy[name] >= SIZE_STRATUM]
+    views: list[AnchorView] = []
+    for label, anchor in (
+        ("median", anchor_ratio(ratios, uncapped)),
+        ("mass-weighted", mass_weighted_anchor(published, proxy, uncapped)),
+    ):
+        views.append(
+            AnchorView(
+                label=label,
+                anchor=anchor,
+                figures={
+                    name: significant_figures_agreed(ratios[name] / anchor, 1.0)
+                    for name in uncapped
+                },
+                stratum=stratum,
+                separation=separation(
+                    {name: ratio / anchor for name, ratio in ratios.items()},
+                    capped=capped,
+                    uncapped=uncapped,
+                ),
+                misplaced_basis_points=sum(
+                    abs(published[name] - anchor * proxy[name]) for name in uncapped
+                )
+                * 10_000,
+            )
+        )
 
     # The renormalisation-basis test.  ``ratios`` divides by the proxy
     # renormalised over the capped index's names; ``unrestricted`` divides by
@@ -203,18 +255,10 @@ def recover_factors(
     unrestricted = {name: published[name] / parent[name] for name in published}
 
     return FactorRecovery(
-        rows=rows,
+        rows=factor_rows(published, proxy, result.factors, views[0].anchor),
         uncapped=uncapped,
-        median_anchor=median,
-        mass_anchor=mass_weighted_anchor(published, proxy, uncapped),
-        figures={
-            name: significant_figures_agreed(ratios[name] / median, 1.0)
-            for name in uncapped
-        },
-        misplaced_basis_points=sum(
-            abs(published[name] - median * proxy[name]) for name in uncapped
-        )
-        * 10_000,
+        capped=capped,
+        views=views,
         price_mismatches=price_disagreements(capped_records, parent_records),
         basis_residual=proportionality_residual(ratios, unrestricted),
         parent_duplicate_lines=duplicate_tickers(parent_records),
@@ -272,39 +316,40 @@ def percent(value: float, places: int = 4) -> str:
 
 
 def render_constraints(reconciliation: DateReconciliation) -> list[str]:
-    """The constraint table for one date."""
+    """The constraint table for one date.
+
+    Every row carries an observed weight, breach or not.  A table that prints
+    only "within" for a compliant constraint cannot show how close the
+    published index sits to a limit it respects -- which is the reconciliation's
+    strongest confirmation that the limit really is 22.5% and 45% -- and forces
+    that number to be typed by hand somewhere it cannot be checked.
+    """
     lines = [
         (
-            "| fund | companies | constraint | limit | observed | excess | "
-            "relative move that explains it |"
+            "| fund | companies | constraint | limit | observed | vs limit | "
+            "relative move from the limit | status |"
         ),
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for check in reconciliation.checks:
-        rows: list[tuple[str, Breach | None]] = [
-            (f"individual, {percent(INDIVIDUAL_CAP, 1)}", breach)
-            for breach in check.individual
+        rows = [
+            (f"individual, {percent(INDIVIDUAL_CAP, 1)}", standing)
+            for standing in check.individual
         ]
-        if not check.individual:
-            rows.append((f"individual, {percent(INDIVIDUAL_CAP, 1)}", None))
         rows.append(
-            (
-                f"aggregate over {percent(GROUP_ENTRY_THRESHOLD, 0)}",
-                check.aggregate,
-            )
+            (f"aggregate over {percent(GROUP_ENTRY_THRESHOLD, 0)}", check.aggregate)
         )
-        for label, breach in rows:
-            if breach is None:
-                lines.append(
-                    f"| {check.fund} | {check.companies} | {label} | - | "
-                    "within | none | - |"
-                )
-                continue
+        for label, standing in rows:
+            move = (
+                "-"
+                if standing.relative_return is None
+                else f"{(standing.relative_return - 1.0) * 100:+.2f}%"
+            )
             lines.append(
                 f"| {check.fund} | {check.companies} | {label} "
-                f"({breach.name}) | {percent(breach.limit, 2)} | "
-                f"{percent(breach.weight)} | {breach.excess * 100:+.4f} pp | "
-                f"{(breach.relative_return - 1.0) * 100:+.2f}% |"
+                f"({standing.name}) | {percent(standing.limit, 2)} | "
+                f"{percent(standing.weight)} | {standing.excess * 100:+.4f} pp | "
+                f"{move} | {'breach' if standing.breached else 'within'} |"
             )
     return lines
 
@@ -331,37 +376,52 @@ def render_factors(recovery: FactorRecovery) -> list[str]:
 def render_uncapped_summary(
     reconciliations: Sequence[DateReconciliation],
 ) -> list[str]:
-    """The headline: how well the uncapped block's common factor is recovered."""
+    """The headline, reported under both anchors -- one row per date per anchor."""
     lines = [
         (
-            "| date | uncapped names | median anchor | mass-weighted anchor | "
-            "anchor gap | min sig. figs | median sig. figs | "
+            "| date | anchor | anchor value | uncapped names | min sig. figs | "
+            "median sig. figs | "
             f"names at {TARGET_FIGURES}+ sig. figs | "
             f"names >= {percent(SIZE_STRATUM, 0)}: min sig. figs | "
             "misplaced weight |"
         ),
-        "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for entry in reconciliations:
-        recovery = entry.recovery
-        figures = [recovery.figures[name] for name in recovery.uncapped]
-        proxy = {row.name: row.proxy for row in recovery.rows}
-        large = [
-            recovery.figures[name]
-            for name in recovery.uncapped
-            if proxy[name] >= SIZE_STRATUM
-        ]
-        gap = abs(recovery.median_anchor - recovery.mass_anchor)
-        lines.append(
-            f"| {entry.holdings_date.isoformat()} | {len(recovery.uncapped)} | "
-            f"{recovery.median_anchor:.8f} | {recovery.mass_anchor:.8f} | "
-            f"{gap / recovery.median_anchor:.2e} | {min(figures)} | "
-            f"{statistics.median(figures):.0f} | "
-            f"{sum(1 for count in figures if count >= TARGET_FIGURES)} of "
-            f"{len(figures)} | "
-            f"{min(large)} ({len(large)} names) | "
-            f"{recovery.misplaced_basis_points:.4f} bp |"
-        )
+        for view in entry.recovery.views:
+            figures = list(view.figures.values())
+            lines.append(
+                f"| {entry.holdings_date.isoformat()} | {view.label} | "
+                f"{view.anchor:.8f} | {len(figures)} | {min(figures)} | "
+                f"{statistics.median(figures):.0f} | "
+                f"{view.at_least(TARGET_FIGURES)} of {len(figures)} | "
+                f"{view.stratum_minimum()} ({len(view.stratum)} names) | "
+                f"{view.misplaced_basis_points:.4f} bp |"
+            )
+    return lines
+
+
+def render_separation(
+    reconciliations: Sequence[DateReconciliation],
+) -> list[str]:
+    """Does the engine's capped set stand apart from the uncapped block?"""
+    lines = [
+        (
+            "| date | anchor | least-deviating capped company | "
+            "most-deviating uncapped company | separated? |"
+        ),
+        "| --- | --- | --- | --- | --- |",
+    ]
+    for entry in reconciliations:
+        for view in entry.recovery.views:
+            gap = view.separation
+            lines.append(
+                f"| {entry.holdings_date.isoformat()} | {view.label} | "
+                f"{gap.least_capped} {gap.least_capped_deviation * 100:.3f}% | "
+                f"{gap.largest_uncapped} "
+                f"{gap.largest_uncapped_deviation * 100:.3f}% | "
+                f"{'yes' if gap.separated else '**no**'} |"
+            )
     return lines
 
 
@@ -395,6 +455,10 @@ def render(reconciliations: Sequence[DateReconciliation]) -> str:
     body += render_uncapped_summary(reconciliations)
     body += ["", RECOVERY_NOTE, ""]
 
+    body += ["### Does the capped set stand apart from the uncapped block?", ""]
+    body += render_separation(reconciliations)
+    body += ["", SEPARATION_NOTE, ""]
+
     for entry in reconciliations:
         body += [f"### {entry.holdings_date.isoformat()}", ""]
         body += [
@@ -406,25 +470,56 @@ def render(reconciliations: Sequence[DateReconciliation]) -> str:
             "",
         ]
         body += render_factors(entry.recovery)
-        body += [
-            "",
-            (
-                "`**` marks a company the engine capped. On every date the "
-                "engine's capped set is exactly the set of companies whose "
-                "implied factor differs from the uncapped block's, which is "
-                "the strongest statement the published files support: the "
-                "appendix picks the right companies out of a vector eleven "
-                "sessions away from the one FTSE used. The factor *values* "
-                "differ, and cannot not differ — see the note above."
-            ),
-            "",
-        ]
+        body += ["", *describe_separation(entry), ""]
 
     body += ["## 3. The WELL anomaly", ""]
     body += render_well(reconciliations)
 
     body += ["", "## 4. Limitations", "", LIMITATIONS]
     return "\n".join(body).rstrip() + "\n"
+
+
+def describe_separation(entry: DateReconciliation) -> list[str]:
+    """State what this date's numbers do and do not support, from the numbers.
+
+    The claim that the engine picked out the right companies is only as strong
+    as the gap between the least-deviating company it capped and the
+    most-deviating one it left alone.  That gap is computed per date and per
+    anchor, and this sentence is assembled from it -- so where the two groups
+    overlap, the document names its own counterexample instead of repeating a
+    claim the table beneath it contradicts.
+    """
+    view = entry.recovery.views[0]
+    gap = view.separation
+    common = (
+        f"`**` marks a company the engine capped ({len(entry.recovery.capped)} "
+        f"of {len(entry.recovery.rows)}). Under the {view.label} anchor the "
+        f"least-deviating capped company is {gap.least_capped} at "
+        f"{gap.least_capped_deviation * 100:.3f}% from the uncapped block, and "
+        f"the most-deviating uncapped company is {gap.largest_uncapped} at "
+        f"{gap.largest_uncapped_deviation * 100:.3f}%."
+    )
+    if gap.separated:
+        return [
+            common
+            + " The two groups therefore separate cleanly on this date: every "
+            "company the engine capped deviates further from the block than "
+            "every company it left alone, so the capped set is exactly the set "
+            "a deviation threshold would pick out. The factor *values* still "
+            "differ, and cannot not differ — see the note above."
+        ]
+    return [
+        common
+        + f" **The two groups do not separate on this date**: "
+        f"{gap.largest_uncapped} was left uncapped while deviating further "
+        f"from the block than {gap.least_capped}, which was capped. No "
+        "deviation threshold reproduces the engine's split here, so this date "
+        "does not support the claim that the capped set is recoverable from "
+        f"the published weights alone. {gap.largest_uncapped} is a small "
+        "position and the deviation is fund replication discretion rather "
+        "than capping — but that is an explanation, not a separation, and the "
+        "measurement is reported as it stands."
+    ]
 
 
 def render_well(reconciliations: Sequence[DateReconciliation]) -> list[str]:
@@ -532,14 +627,20 @@ what the constraint checks below have to be read against. Exchange holidays
 are not netted out, so the session counts are upper bounds and any per-session
 drift quoted against them is a lower bound."""
 
-CONSTRAINT_NOTE: Final = """The `relative move that explains it` column is not
-a fudge factor: a company at weight `w` whose price outruns the rest of the
-index by `g` finishes at `w g / (w g + 1 − w)`, and the column inverts that.
-It is the exact outperformance, over the window in the calendar above, that
-takes the constraint's own limit to the weight actually published. Read the
-breaches that way and they are small: they are what a fortnight of relative
-price movement does to an index whose weights Appendix C explicitly *"allow[s]
-to float intra-review until the next quarterly review."*"""
+CONSTRAINT_NOTE: Final = """Every row carries an observed weight, breach or
+not. The compliant rows are the ones that carry the evidence: how *close* a
+published index sits to a limit it respects is what confirms the limit really
+is 22.5% and 45%, and a table printing only "within" cannot show it.
+
+The `relative move from the limit` column is not a fudge factor: a company at
+weight `w` whose price outruns the rest of the index by `g` finishes at
+`w g / (w g + 1 − w)`, and the column inverts that. It is the exact
+outperformance, over the window in the calendar above, that carries the
+constraint's own limit to the weight actually published — negative where the
+index sits under the limit. Read the breaches that way and they are small:
+they are what a fortnight of relative price movement does to an index whose
+weights Appendix C explicitly *"allow[s] to float intra-review until the next
+quarterly review."*"""
 
 RECOVERY_NOTE: Final = """**What this table measures.** The uncapped companies
 should all carry the same implied ratio. The `min`/`median sig. figs` columns
@@ -553,21 +654,46 @@ the anchor is estimated over. That is what keeps the measurement from being
 circular — an engine that mistook a capped company for a free one would widen
 the spread, not absorb it.
 
-Two anchors are reported because the choice is worth a digit and should be
-visible rather than buried: the **median** of the free ratios, which is a
-location estimator for a spike with a tail, and the **mass-weighted** ratio
-`Σ published / Σ proxy` over the same names, which is exact if the model holds
-with no noise at all and is pulled by the tail when it does not. The `anchor
-gap` column is the relative distance between them.
+**Every date is reported under both anchors, because the choice moves the
+headline.** The **median** of the free ratios is a location estimator for a
+spike with a tail; the **mass-weighted** ratio `Σ published / Σ proxy` over the
+same names is exact if the model holds with no noise at all and is pulled by
+the tail when it does not. DECISIONS.md §32 gives the reason the median is
+preferred, and that reason is about the shape of the residual distribution
+rather than about the result it produces — but the alternative is published
+beside it either way.
 
 **The 4-significant-figure target was a goal, and the data does not give it
-uniformly.** It is met for the companies at or above 1% of the index on
-2026-03-23 and 2026-06-22, and missed on 2025-12-22, where the free block's
-own internal spread is an order of magnitude wider on every name. The tail
-below 1% is looser still on all three dates, and the misplaced-weight column
-is the reason that matters less than it looks: the companies that disagree are
+uniformly. It is also anchor-dependent, and the honest statement is the weaker
+one.** On the ≥1% stratum the median anchor reaches 4 significant figures on
+two of the three dates (2026-03-23 and 2026-06-22) and 3 on 2025-12-22; the
+mass-weighted anchor reaches 4 on **one** of the three (2026-03-23) and 3 on
+the other two. The whole-block counts move the same way. A claim that survives
+both anchors is therefore: **the uncapped block's common capping factor is
+recovered to at least 3 significant figures on every date, and to 4 on the
+larger positions on at least one date and as many as two depending on the
+estimator.** That is what the numbers support; anything stronger is picking an
+estimator to fit a target.
+
+The tail below 1% is looser still on all three dates, and the misplaced-weight
+column is why that matters less than it looks: the companies that disagree are
 the smallest positions in the fund, and a fund's replication discretion on a
 0.03% holding is not a statement about a capping rule."""
+
+SEPARATION_NOTE: Final = """**Why this table exists.** The engine cannot be
+checked on its factor *values* — those come from a vector eleven sessions
+earlier that no published file contains — so the check it can be given is
+whether it capped the right companies. That claim is only as strong as the gap
+between the least-deviating company it capped and the most-deviating one it
+left alone. Where the two overlap, no deviation threshold reproduces the
+engine's split and the date does not support the claim.
+
+**It does not hold on every date.** 2026-03-23 and 2026-06-22 separate cleanly
+under both anchors. **2025-12-22 does not, under either**: BRT is left uncapped
+while deviating further from the block than WELL, which is capped. BRT is
+0.036% of the index and its deviation is fund replication discretion rather
+than capping — but that is an explanation for the overlap, not a separation,
+and the table reports the measurement rather than the explanation."""
 
 WELL_NOTE: Final = """**Reading.** An implied factor above the uncapped block
 means the published index holds *more* of that company, relative to the free
