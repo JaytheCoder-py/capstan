@@ -59,6 +59,7 @@ from reconcile_lib import (
     individual_breaches,
     market_value_weights,
     mass_weighted_anchor,
+    placeholder_share,
     price_disagreements,
     proportionality_residual,
     proxy_weights,
@@ -121,6 +122,7 @@ class FactorRecovery:
     price_mismatches: list[str]
     basis_residual: float
     parent_duplicate_lines: dict[str, int]
+    dropped_placeholder: dict[str, float]
     trace: list[str]
 
 
@@ -216,6 +218,10 @@ def recover_factors(
         price_mismatches=price_disagreements(capped_records, parent_records),
         basis_residual=proportionality_residual(ratios, unrestricted),
         parent_duplicate_lines=duplicate_tickers(parent_records),
+        dropped_placeholder={
+            "capped": placeholder_share(capped_records),
+            "parent": placeholder_share(parent_records),
+        },
         trace=result.trace,
     )
 
@@ -456,6 +462,7 @@ def render_well(reconciliations: Sequence[DateReconciliation]) -> list[str]:
         lines.append(
             f"| Share-line combination ({stamp}) | companies held on more than "
             f"one line | REZ: {duplicates['REZ'] or 'none'}; "
+            f"REM: {duplicates['REM'] or 'none'}; "
             f"{PARENT_FUND}: {entry.recovery.parent_duplicate_lines or 'none'}; "
             f"REZ names found in {PARENT_FUND}: "
             f"{entry.overlap_with_parent['REZ']} of "
@@ -474,6 +481,15 @@ def render_well(reconciliations: Sequence[DateReconciliation]) -> list[str]:
             f"| Renormalisation basis ({stamp}) | departure from a common "
             "multiple between the restricted-basis and whole-parent-basis "
             f"ratios | {entry.recovery.basis_residual:.3e} |"
+        )
+    for entry in reconciliations:
+        stamp = entry.holdings_date.isoformat()
+        dropped = entry.recovery.dropped_placeholder
+        lines.append(
+            f"| Value dropped on placeholder tickers ({stamp}) | share of "
+            "equity market value on rows with no ticker | REZ "
+            f"{dropped['capped'] * 10_000:.4f} bp; {PARENT_FUND} "
+            f"{dropped['parent'] * 10_000:.4f} bp |"
         )
     lines += ["", WELL_NOTE]
     return lines

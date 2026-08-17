@@ -27,6 +27,7 @@ from reconcile_lib import (
     individual_breaches,
     market_value_weights,
     mass_weighted_anchor,
+    placeholder_share,
     price_disagreements,
     proportionality_residual,
     proxy_weights,
@@ -98,6 +99,37 @@ def test_market_value_weights_sum_a_companys_share_lines() -> None:
     assert market_value_weights(
         [holding("ABR", 30.0), holding("X", 50.0), holding("ABR", 20.0)]
     ) == {"ABR": 0.5, "X": 0.5}
+
+
+def test_market_value_weights_drop_the_placeholder_ticker() -> None:
+    """``-`` is the publisher's "no value", not a company identifier.
+
+    USRT carries such a row for NexPoint Diversified on two of the three
+    fixture dates.  Keying by it would invent a constituent, and two such rows
+    would silently collide into one -- which is exactly the reasoning
+    ``holdings.weights_from_holdings`` records for the same case, so the two
+    weight bases agree about what a constituent is.
+    """
+    records = [holding("A", 60.0), holding("B", 40.0), holding("-", 0.0)]
+    assert market_value_weights(records) == {"A": 0.6, "B": 0.4}
+
+
+def test_placeholder_share_measures_what_the_drop_costs() -> None:
+    """A placeholder row can carry real money, so the drop is not free.
+
+    USRT files a "NEXPOINT DIVERSIFIED CASH ACCRUAL" line under ``-`` with
+    twelve thousand dollars on it.  It is not a constituent and must not be
+    keyed by ``-``, but dropping index value silently is the one thing a
+    measurement aimed at four significant figures cannot afford, so the amount
+    is computed and published beside the results.
+    """
+    records = [holding("A", 60.0), holding("B", 39.0), holding("-", 1.0)]
+    assert market_value_weights(records) == {
+        "A": pytest.approx(0.60 / 0.99),
+        "B": pytest.approx(0.39 / 0.99),
+    }
+    assert placeholder_share(records) == pytest.approx(0.01)
+    assert placeholder_share([holding("A", 1.0)]) == 0.0
 
 
 def test_market_value_weights_reject_a_file_with_nothing_to_weigh() -> None:

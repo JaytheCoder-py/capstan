@@ -300,15 +300,18 @@ Hypotheses tested, with what the files actually say:
 
 | hypothesis | test | result |
 | --- | --- | --- |
-| Share-line combination (2025-12-22) | companies held on more than one line | REZ: none; USRT: none; REZ names found in USRT: 40 of 40 |
-| Share-line combination (2026-03-23) | companies held on more than one line | REZ: none; USRT: none; REZ names found in USRT: 38 of 38 |
-| Share-line combination (2026-06-22) | companies held on more than one line | REZ: none; USRT: none; REZ names found in USRT: 39 of 39 |
+| Share-line combination (2025-12-22) | companies held on more than one line | REZ: none; REM: {'ABR': 2}; USRT: none; REZ names found in USRT: 40 of 40 |
+| Share-line combination (2026-03-23) | companies held on more than one line | REZ: none; REM: none; USRT: none; REZ names found in USRT: 38 of 38 |
+| Share-line combination (2026-06-22) | companies held on more than one line | REZ: none; REM: none; USRT: none; REZ names found in USRT: 39 of 39 |
 | Price drift (2025-12-22) | companies the two files price differently | 0 of 40 |
 | Price drift (2026-03-23) | companies the two files price differently | 0 of 38 |
 | Price drift (2026-06-22) | companies the two files price differently | 0 of 39 |
 | Renormalisation basis (2025-12-22) | departure from a common multiple between the restricted-basis and whole-parent-basis ratios | 1.851e-16 |
-| Renormalisation basis (2026-03-23) | departure from a common multiple between the restricted-basis and whole-parent-basis ratios | 3.618e-16 |
+| Renormalisation basis (2026-03-23) | departure from a common multiple between the restricted-basis and whole-parent-basis ratios | 1.809e-16 |
 | Renormalisation basis (2026-06-22) | departure from a common multiple between the restricted-basis and whole-parent-basis ratios | 1.768e-16 |
+| Value dropped on placeholder tickers (2025-12-22) | share of equity market value on rows with no ticker | REZ 0.0000 bp; USRT 0.0378 bp |
+| Value dropped on placeholder tickers (2026-03-23) | share of equity market value on rows with no ticker | REZ 0.0000 bp; USRT 0.0382 bp |
+| Value dropped on placeholder tickers (2026-06-22) | share of equity market value on rows with no ticker | REZ 0.0000 bp; USRT 0.0345 bp |
 
 **Reading.** An implied factor above the uncapped block
 means the published index holds *more* of that company, relative to the free

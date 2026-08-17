@@ -53,6 +53,12 @@ FRIDAY: Final = 4
 #: Weekdays, for the session count.  Monday is 0.
 WEEKEND: Final = frozenset({5, 6})
 
+#: Ticker cells the publisher uses to mean "no identifier".  Kept in step with
+#: ``holdings._NULL_CELLS`` rather than importing it, so that the two weight
+#: bases agree about what counts as a constituent without this module reaching
+#: into the package's internals.
+PLACEHOLDER_TICKERS: Final = frozenset({"", "-", "--", "n/a", "na"})
+
 
 class ReconciliationError(Exception):
     """A reconciliation input is not something these helpers can measure.
@@ -79,7 +85,16 @@ def market_value_weights(records: Iterable[Holding]) -> dict[str, float]:
 
     Repeated tickers are summed, because a fund can hold two lines of one
     issue and the capping rules are written about companies (guide rule
-    3.2.1).
+    3.2.1).  REM holds Arbor Realty on two lines on 2025-12-22, so this is a
+    live case and not a defensive one.
+
+    Rows whose ticker is the publisher's ``-`` placeholder are dropped, on the
+    same reasoning ``holdings.weights_from_holdings`` records: ``-`` is "no
+    value", not an identifier, and keying by it would invent a constituent
+    that two such rows could collide in.  They are not always empty -- USRT
+    files a "NEXPOINT DIVERSIFIED CASH ACCRUAL" row under the placeholder with
+    real money on it -- so ``placeholder_share`` measures what the drop costs
+    and the reconciliation reports it rather than leaving it silent.
 
     Raises:
         ReconciliationError: no equity rows carry a market value, or they do
@@ -88,6 +103,8 @@ def market_value_weights(records: Iterable[Holding]) -> dict[str, float]:
     weights: dict[str, float] = {}
     for record in records:
         if record.asset_class != EQUITY_ASSET_CLASS or record.market_value is None:
+            continue
+        if record.ticker.strip().lower() in PLACEHOLDER_TICKERS:
             continue
         weights[record.ticker] = weights.get(record.ticker, 0.0) + record.market_value
 
@@ -523,3 +540,26 @@ def factor_rows(
         )
         for name in sorted(proxy, key=lambda name: -proxy[name])
     ]
+
+
+def placeholder_share(records: Iterable[Holding]) -> float:
+    """The fraction of equity market value sitting on placeholder-ticker rows.
+
+    ``market_value_weights`` drops those rows because ``-`` identifies no
+    company, but they are not always empty: USRT files a cash-accrual line
+    under the placeholder with real money on it.  Dropping value silently is
+    the thing this measurement cannot afford, so the amount dropped is
+    computed and published beside the results.
+
+    Returns 0.0 when there is no equity value at all, which is the case
+    ``market_value_weights`` raises on.
+    """
+    dropped = 0.0
+    total = 0.0
+    for record in records:
+        if record.asset_class != EQUITY_ASSET_CLASS or record.market_value is None:
+            continue
+        total += record.market_value
+        if record.ticker.strip().lower() in PLACEHOLDER_TICKERS:
+            dropped += record.market_value
+    return dropped / total if total > 0.0 else 0.0
