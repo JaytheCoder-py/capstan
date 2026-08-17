@@ -1,7 +1,7 @@
 """The README makes measured claims. Pin them to the artifacts.
 
-`docs/reconciliation.md` is generated and guarded — `test_reconcile_narrative`
-fails if a measured numeral is typed into the tool's prose.  The README has no
+`docs/reconciliation.md` is generated, and its narrative guard fails if a
+measured numeral is typed into the tool's prose.  The README has no
 such generator: it is written by hand, and by the end of this build it carried
 three claims that had become false without anything going red.  It said the
 idempotence property was "live for all three engines" after rule 4.5 had been

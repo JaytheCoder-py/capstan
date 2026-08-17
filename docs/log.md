@@ -401,3 +401,101 @@ rather than chased with a test.
 Eight new DECISIONS entries, §19–§26, plus §3's precedent and §5's
 now-satisfied pinning test. 323 tests pass in 60s; `ruff check .` and
 `mypy --strict` clean.
+
+## 2026-08-17 — Correction to the Task 6 entry: the mutation count
+
+The Task 6 entry above opens its mutation paragraph with "Ten seeded
+defects, nine caught". Both numbers are wrong, and the paragraph is
+internally inconsistent with itself: it then lists **ten** defects that
+were caught and describes an eleventh that survived correctly.
+
+The Task 6 report's table is the record. **Twelve defects were seeded and
+eleven were caught**; the twelfth — driving the E.3 loop's shares from `w'`
+rather than `w*` — survives and should, for the reason both the entry and
+`_elevation_shares`' docstring give. The entry's own list omits one of the
+eleven, `group ranked by input order`, which failed 1 test. Counted from
+the report's table: 16, 16, 4, 3, 3, 3, 1, 1, 1, 1, 1 failures across the
+eleven, and one correct survivor.
+
+Left in place above rather than edited, per the append-only rule. The
+conclusion the paragraph draws — that three of the tests exist only because
+their mutants survived a first run — is unaffected.
+
+## 2026-08-17 — Task 8: the registry, the README, and the ledger
+
+**`src/capstan/schemes.py` gained the named-scheme registry.** Thirteen
+entries covering all six engines: the nine variants of rule 4.2.1,
+`NAREIT_CAPPED`, `MSCI_10_40`, `SINGLE_10` and `FTSE_10_5_40`. Each carries
+the document its parameters come from, a `CapScheme` stating the constraint
+the published index must satisfy, and a `cap` that takes a weight vector
+and nothing else.
+
+Two things the shape forced. `CapScheme` had no field for rule 4.3's `x`
+allowance, so `FTSE_UCITS_30_18` could only have declared
+`individual_cap = 18%` — false, since the largest company may reach 30%. A
+`largest_company_cap` field with a `None` default fixes it and leaves every
+existing construction unchanged. And the registry cannot be built at import
+time: every engine imports `schemes` for `EPS` and `CapResult`, so a
+module-level import of the engines closes a cycle that breaks on any
+engine-first import. `registry()` is `@cache`d and imports inside the
+function; both import orders are exercised.
+
+`cap_nareit`'s reserve list is the one engine argument the registry cannot
+carry — it is a property of the review, not of the scheme — so the bound
+call passes an empty set and the entry's `notes` says so. Tested.
+
+**The README was rewritten against the artifacts.** It had been written
+when only rules 4.3, 4.4 and 4.5 existed and had drifted three claims past
+true: idempotence "live for all three engines" (rule 4.5 was proven
+non-idempotent in Task 4, §12), the reconciliation "not yet built", and
+"no measured reconciliation number exists to quote yet" — the last two with
+an 823-line computed document committed beside them. Every measured figure
+in the new text is quoted from `docs/reconciliation.md` with its section
+cited, from `docs/DECISIONS.md`, or from a test file.
+
+Two claims came out weaker than the task brief proposed, because the
+artifact says something narrower. The brief's "capped set exactly right on
+all three reviews" is §3's statement, but §2's separation table answers
+**no** for 2025-12-22 — BRT deviates further from the uncapped block than
+WELL, which is capped — so the README states the §3 claim and discloses the
+§2 overlap in the same paragraph. And §2's "at least 3 significant figures"
+holds on the **≥1% stratum**, not the whole block, whose minimum is 1
+significant figure on every date; the README carries the qualifier.
+
+**`tests/test_readme_claims.py` is the README's guard**, the substitute for
+the generator that keeps `reconciliation.md` honest. Thirteen tests: every
+backticked figure in a table row citing `reconciliation.md` must appear in
+that document verbatim; the quickstart's test count must equal a live
+`pytest --collect-only` in a subprocess (and, offline, must not fall below
+the number of test functions defined); the rebuild bound the README states
+is recomputed from the document's own `vs limit` cells; the DECISIONS count
+and the absence of *pending* rows are checked against the ledger; the engine
+table is checked against the modules that define a `cap_*` function; any
+paragraph mentioning idempotence must name rule 4.5. **Ten seeded README
+defects, ten caught** — a wrong test count, a wrong figure digit, an
+inflated bound, a revived "not yet built", a dropped module link, a wrong
+DECISIONS count, a wrong iteration figure, a wrong frequency, a revived
+"idempotence for all", and a registry key that does not resolve.
+
+What it cannot catch is the same hole the reconciliation's guard has: a
+correct number in a sentence that misdescribes it. That is why the text was
+read row by row against each table it characterises, and why the two
+weakenings above were found.
+
+**DECISIONS.md.** §6's pinning test is no longer *pending* — `lines.py`
+landed in Task 7 and three of its tests pin the entry. No pending rows
+remain, the header no longer promises any, entries are numbered 1–35 with
+no gaps, and every test named across the ledger exists (checked by parsing
+both). `test_nareit_properties.py:100` cited
+`test_the_trace_records_the_count_capped_at_the_limit`, renamed at some
+point to `test_the_trace_records_one_line_per_stage`; fixed.
+
+**Not done, deliberately.** The ledger's candidate enhancement — a
+compliance boolean on `CapResult` — was not taken. It touches a frozen
+dataclass all six engines construct, on the last task before a public push,
+and the information is already available two ways: the last trace line says
+`target met` or `target NOT met`, and `invariants.respects_cap` /
+`aggregate_within` recompute it from the weights.
+
+**Gates.** 469 tests pass in 85s (up from 432: 24 registry tests, 13 README
+claims tests); `ruff check .` and `mypy --strict` clean over 43 files.
