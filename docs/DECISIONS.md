@@ -1,8 +1,9 @@
 # DECISIONS
 
 Every choice the published spec fails to make, recorded here: ambiguity,
-choice, citation, and the pinning test that locks it in. Rows marked
-*pending* have their pinning test added when the relevant engine task lands.
+choice, citation, and the pinning test that locks it in. Every entry names
+a test that exists and fails under the reading it rejects; none is left
+pending, and `tests/test_readme_claims.py` fails if one ever is.
 
 ## 1. Tie-breaking in group selection and "n-th largest"
 
@@ -167,7 +168,17 @@ expressed in terms of company-level weights.
 **Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
 §6.
 
-**Pinning test:** *pending* — added with `lines.py` (Task 7).
+**Pinning tests:**
+`tests/test_lines.py::test_lines_of_the_same_company_are_summed` — a
+dual-line company reaches the engine as one 8.0-point constituent rather
+than as two under 5%, which is the difference the rule is about.
+`tests/test_lines.py::test_the_company_keeps_the_position_of_its_first_line`
+pins the ordering the choice has to preserve: `_engine.rank_by_weight`
+breaks ties on input order (entry 1), so a combiner that reordered the
+vector would move which company counts as "the largest".
+`tests/test_lines.py::test_a_line_mapped_onto_another_line_still_present_is_rejected`
+pins the boundary of the choice — combination is a flat line-to-company
+relation, not a chain the engines resolve.
 
 ## 7. Which company is "the largest" in rule 4.3
 

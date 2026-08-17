@@ -97,7 +97,7 @@ def companies_at_the_cap(result: CapResult) -> int:
     is reachable, and it is not recoverable from the output weights alone --
     the footnote * revaluation moves the capped companies back off 22.5%.
     The trace line's format is pinned by
-    ``test_nareit.py::test_the_trace_records_the_count_capped_at_the_limit``.
+    ``test_nareit.py::test_the_trace_records_one_line_per_stage``.
     """
     line = next(line for line in result.trace if line.startswith("stage 2: "))
     match = re.search(r"^stage 2: (\d+) company/companies capped", line)

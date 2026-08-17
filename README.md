@@ -1,7 +1,9 @@
 # capstan
 
 An implementation of FTSE Russell's published **index weight-capping methodologies** as a
-pure, property-tested Python engine.
+pure, property-tested Python engine — matched exactly against MSCI's published worked
+example, and reconciled against two live capped-index ETFs and the uncapped parent fund of
+one of them.
 
 Capping is the point where an index methodology stops being a description and becomes
 arithmetic: a document says "no company above 10%, and companies above 5% no more than 40%
@@ -12,12 +14,24 @@ every place the spec was ambiguous alongside the test that pins the choice.
 
 ```bash
 uv sync
-uv run pytest              # 198 tests, no network
+uv run pytest              # 469 tests, no network
 uv run mypy --strict       # clean on src, tests and tools
 uv run ruff check .
 ```
 
-Judgement calls: [`docs/DECISIONS.md`](docs/DECISIONS.md) · build plan:
+```python
+from capstan.schemes import scheme
+
+reit = scheme("NAREIT_CAPPED")      # FTSE Nareit US Real Estate Capped, Appendix C
+reit.constraint                     # what the published index must satisfy
+result = reit.cap(weights)          # ... and the procedure that gets it there
+result.weights                      # the capped index
+result.factors                      # the capping factors that reproduce it
+result.trace                        # every stage, in the rule's own vocabulary
+```
+
+Judgement calls: [`docs/DECISIONS.md`](docs/DECISIONS.md) · real-data reconciliation:
+[`docs/reconciliation.md`](docs/reconciliation.md) · build plan:
 [`docs/plans/`](docs/plans/) · what was tried and what failed:
 [`docs/log.md`](docs/log.md)
 
@@ -25,35 +39,134 @@ Judgement calls: [`docs/DECISIONS.md`](docs/DECISIONS.md) · build plan:
 
 ## What is implemented
 
-Against the FTSE Russell *Capping Methodology* guide **v5.2 (June 2026)**:
+Against the FTSE Russell *Capping Methodology* guide **v5.2 (June 2026)**, the *FTSE Nareit
+US Real Estate Capped Index Series* ground rules **v3.7 (August 2025)**, and MSCI's *10/40
+Indexes Methodology* **(August 2021)**:
 
-| Rule | What it does | Module | Status |
+| Rule | What it does | Module | Validation |
 |---|---|---|---|
-| **4.4** single-level | One cap `y%`, applied iteratively until no company breaches it | [`single_level.py`](src/capstan/single_level.py) | done, property-tested |
-| **4.3** two-level | Largest company capped at `x%`, all others at `y%`, excess redistributed to uncapped names, repeated to convergence | [`two_level.py`](src/capstan/two_level.py) | done, property-tested |
-| **4.5** three-level | Stage 1 at 10%, then a ladder over rank positions (10/9/8/7/6, tail at 4%), then a re-test stage | [`three_level.py`](src/capstan/three_level.py) | done, property-tested |
-| **4.2** regulatory | UCITS 9/4.5/38, RIC 20/48 and variants, 40 Act 22.5/22.5 | — | **not yet built** |
+| **4.4** single-level | One cap `y%`, applied iteratively until no company breaches it | [`single_level.py`](src/capstan/single_level.py) | properties |
+| **4.3** two-level | Largest company capped at `x%`, all others at `y%`, excess redistributed to uncapped names, repeated to convergence | [`two_level.py`](src/capstan/two_level.py) | properties |
+| **4.5** three-level | Stage 1 at 10%, then a ladder over rank positions (10/9/8/7/6, tail at 4%), then a re-test stage | [`three_level.py`](src/capstan/three_level.py) | properties |
+| **4.2** regulatory | All **nine** variants of rule 4.2.1 — UCITS 9/38, RIC 20/48, 40 Act 22.5/22.5 and six more — as the guide's six steps, with both company-count branches and the E.3 overflow loop. UCITS 30/18 is rule 4.3 at 30/18, which is what 4.2.1 states it as | [`regulatory.py`](src/capstan/regulatory.py) | properties, smoke test |
+| **Appendix C** FTSE Nareit | Four stages onto "no greater than 22.5% cap in any stock and all stocks above 5% to not exceed 45%", with the 4.5% residual and the reserve list | [`nareit.py`](src/capstan/nareit.py) | properties, **real-data reconciliation** |
+| **MSCI 10/40** | The full search over Appendix I's pivot combinations at the buffered 9/36/4.5, ordered by MSCI's three quality criteria | [`msci_10_40.py`](src/capstan/msci_10_40.py) | properties, **golden fixture** |
 
-Supporting pieces: [`holdings.py`](src/capstan/holdings.py) parses published iShares
-holdings CSV exports (variable preamble depth, per-fund header width, trailing
-disclaimer); [`invariants.py`](src/capstan/invariants.py) holds the postconditions every
-engine's output must satisfy, as pure functions returning violation messages so the same
-checks serve unit tests, Hypothesis properties, and a future runtime audit;
-[`tools/`](tools/) fetches the specs and holdings files on demand.
+[`schemes.py`](src/capstan/schemes.py) carries the registry those engines are reached by:
+thirteen named schemes — the nine rule 4.2 variants, `NAREIT_CAPPED`, `MSCI_10_40`,
+`SINGLE_10` and `FTSE_10_5_40` — each with the document its parameters come from, the
+constraint the published index must satisfy, and a bound call that takes a weight vector
+and nothing else.
+
+Supporting pieces: [`lines.py`](src/capstan/lines.py) combines share lines into companies
+before any rule runs, because every published rule is written about companies (guide
+§3.2.1); [`holdings.py`](src/capstan/holdings.py) parses published iShares holdings CSV
+exports (variable preamble depth, per-fund header width, trailing disclaimer);
+[`invariants.py`](src/capstan/invariants.py) holds the postconditions every engine's output
+must satisfy, as pure functions returning violation messages so the same checks serve unit
+tests, Hypothesis properties, and the engines' own outcome reporting — rule 4.2 and Appendix
+C both end their trace with `target met` or `target NOT met`, decided by these functions;
+[`tools/`](tools/) fetches the specs and holdings files on demand and renders the
+reconciliation.
+
+## Headline results
+
+Every figure below is quoted from [`docs/reconciliation.md`](docs/reconciliation.md), which
+is generated by `tools/reconcile.py` and reproducible byte for byte from the fetched
+holdings files; `tests/test_readme_claims.py` fails if any of them stops appearing there.
+Section numbers are that document's.
+
+| What was measured | Figure | Source |
+|---|---|---|
+| The rebuilt June index's largest company, against Appendix C's 22.5% individual cap | `22.4989%` | reconciliation.md §3 |
+| The same rebuild's block of companies over 5%, against the 45% aggregate cap | `44.9978%` | reconciliation.md §3 |
+| The same rebuild's heaviest company outside that block, against the 4.5% residual cap | `4.4998%` | reconciliation.md §3 |
+| The March rebuild's two residual-capped companies, on the same 4.5% limit | `4.5000%` | reconciliation.md §3 |
+| The same three rebuilds on the *rejected* input basis — pre-review share counts — sit this far from the same 22.5% cap | `+0.8707 pp`, `+1.5602 pp`, `-1.3427 pp` | reconciliation.md §3 |
+| Recovery of the uncapped block's common capping factor over the companies at or above 1% of the index, worst case across both anchors and all three dates | `at least 3 significant figures` | reconciliation.md §2 |
+| The same recovery re-measured twice inside one review's life, where the factors cannot have moved | `1 to 5 significant figures` over `73 company-observations` | reconciliation.md §4 |
+| Largest relative price move implied by any published weight's distance from a limit it respects | `-8.28%` | reconciliation.md §1 |
+| ... and by the largest observed breach of one, over the eleven sessions between the capping snapshot and the holdings file | `+5.49%` | reconciliation.md §1 |
+
+**The capped set is right.** Section 3 rebuilds each capped index from the *published*
+factors and Appendix C's own capping input, and the companies the engine caps are the
+companies the published factors single out, on every review. Section 2 asks the harder
+question — whether that agreement is visible in the data without the first-Friday prices —
+and answers **no on one of the three dates**: on 2025-12-22 one of the fund's smallest
+positions deviates further from the uncapped block than the least-deviating company the
+engine capped, so no deviation threshold reproduces the split. The document reports that
+rather than averaging it away.
+
+**The published indexes sit where Appendix C says they should, allowing for the drift the
+appendix allows.** The capping factors take effect after the third Friday and the weights
+then "float intra-review until the next quarterly review", so the earliest published
+holdings are eleven weekday sessions past the vector the capping saw. Section 1 measures
+each fund's distance from each limit and converts it into the relative price move that
+would carry the limit to the observed weight: no breach on any of the three dates needs
+more than a 5.49% move, and the compliant rows sit as much as 8.28% inside.
+
+**The rebuild lands all three published constraints, on the correct input basis.** Applying
+the published factors to post-review share counts at first-Friday prices — the vector
+Appendix C was actually applied to (DECISIONS.md §34) — reconstructs the capped index as it
+stood when the factors were set. Checked against Appendix C's own constraints, all ten rows
+across the three reviews land **within 0.02 pp of their limit**: the individual 22.5% cap,
+the 45% aggregate over 5%, and the 4.5% residual on the heaviest company outside the block.
+The same rebuild on the rejected basis — the parent fund's plain first-Friday market values,
+i.e. pre-review share counts — lands wider by a factor of fifty and more, on every review.
+That contrast is the evidence that the input basis, not the rule, was the open question.
+
+**Factor recovery is 1 to 5 significant figures, and the limit is the input, not the
+arithmetic.** Recovering one review's factors from two dates inside its life — where the
+factors provably cannot have changed — agrees to between 1 and 5 significant figures, and
+that bound is what every recovered factor here should be read against. The residual is in
+the data rather than the arithmetic, and §4 localises it by measuring each company's
+share-count drift net of its own fund's flows. Two names carry it.
+**WELL** is the strong case — the rebuild pins it at the individual cap, so its uncapped
+weight at the snapshot was *above* 22.5% while every proxy built from the parent fund puts
+it below, which is an understatement in the proxy rather than a breach by the index; the
+direction is settled and the magnitude is not (§5). **PSA** carries the same signature, and
+the honest statement is weaker: the drift measurement is *consistent* with the same defect
+without establishing it (§3, §4).
+
+**The MSCI worked example is matched exactly.** Appendix II's 21-row example: all 63 cells
+of its three published columns and 10 published scalars — the fixing weight, the allocation
+factor, the combined-cap overweight and its two reallocation factors — reproduced by
+rounding to the precision MSCI printed rather than by a tolerance. FTSE Russell publishes
+no worked examples, so this is the only executable public ground truth available here.
+
+**Rule 4.2 as published can breach its own aggregate target, and the condition is now
+exact.** Step 4 conserves the top group at exactly `z%`, so any breach is in the companies
+outside it: when there are too few of them to carry the remaining `1 - z%` under 4.5%
+apiece, some must finish above the threshold. Over 32,000 generated vectors, 191 breached
+and the predicate `(n - |G|) × 4.5% < 1 - z%` matched **exactly**, with zero mismatches in
+either direction (DECISIONS.md §25). The engine follows the guide and reports the outcome on
+the last line of its trace rather than diverging to repair it.
+
+**Rule 4.5's output is not a fixpoint of rule 4.5.** Capping under the ladder and then
+capping the result can move weight, because rank positions are read once per pass (DECISIONS.md §8) and a
+redistribution can lift a company past the level its new position carries. It is rare — 3 of
+3,803 vectors from the property suite's own strategy, worst drift 3.8e-3 of index weight —
+and it is a property of the published procedure, not of this implementation. The engine caps
+once and says so; the property suite asserts that re-running preserves both published
+constraints, which is true, instead of asserting idempotence, which is not (DECISIONS.md
+§12).
 
 ## Where the validation actually stands
 
-The build plan defines three tiers of validation. Being straight about which are live:
+The build plan defines three tiers. All three are live; what they do and do not prove:
 
 | Tier | What it proves | Status |
 |---|---|---|
-| **Properties** (Hypothesis) | Weights sum to 1; no cap breached; factors ∈ (0,1]; idempotence; uncapped proportions preserved where the rule implies it; convergence inside the iteration guard | **live** for all three engines |
-| **Golden (exact)** | MSCI's published 10/40 worked example — 21 rows and every intermediate scalar, matched at printed precision. FTSE Russell publishes no worked examples, so this is the only executable public ground truth. | **not yet built** |
-| **Real-data reconciliation** | Recover the capping factors actually applied by iShares REZ and REM (FTSE Nareit capped indexes) at quarterly review dates, using USRT as an approximate uncapped proxy | **not yet built** |
+| **Properties** (Hypothesis) | Weights sum to 1; no cap breached; factors in the convention their rule uses; uncapped proportions preserved where the rule implies it; convergence inside the iteration guard; re-running behaves as the rule's own structure predicts | **live** for all six engines |
+| **Golden (exact)** | MSCI's published 10/40 worked example — every cell of its three printed columns and every scalar it prints, matched at printed precision | **live** — [`test_msci_10_40.py`](tests/test_msci_10_40.py) |
+| **Real-data reconciliation** | Whether iShares REZ and REM satisfy Appendix C's constraints at three quarterly reviews, and what capping factors REZ actually carries — recovered against USRT, its uncapped parent. REM has no uncapped proxy in the fixture set and is checked for constraint satisfaction only | **live** — [`docs/reconciliation.md`](docs/reconciliation.md), 823 lines, every number computed |
 
-So: the engines are proven *self-consistent and constraint-satisfying* over generated
-inputs, and not yet proven to agree with a published capped index. Nothing in this README
-claims otherwise, and no measured reconciliation number exists to quote yet.
+**Idempotence is not one property here, and saying otherwise was the README's own worst
+claim.** Rules 4.3 and 4.4 and MSCI 10/40 are idempotent unconditionally and assert it. Rule
+4.2 and Appendix C are fixpoints *exactly when* their output is compliant, which is a
+consequence of their short-circuit and stop-test rather than of the arithmetic, so both
+assert it under that gate (DECISIONS.md §26 and §31). Rule 4.5 is not idempotent at all
+(DECISIONS.md §12).
 
 ## Design commitments
 
@@ -65,10 +178,49 @@ claims otherwise, and no measured reconciliation number exists to quote yet.
 - **Deterministic tie-breaks.** Weight descending, then stable input order — because
   "the largest company" and "the n-th largest" are load-bearing phrases in rules 4.3 and
   4.5, and ties decide which name gets pinned.
-- **Every ambiguity is a documented decision.** Eleven entries in
-  [`DECISIONS.md`](docs/DECISIONS.md), each with the citation and the test that locks the
-  choice in — e.g. whether `>` or `≥` applies at the cap boundary, whether rule 4.5's
-  sub-stage 2f iterates, and what stage 3 re-tests.
+- **Every ambiguity is a documented decision.** 35 entries in
+  [`DECISIONS.md`](docs/DECISIONS.md), each with the citation and a test that fails under
+  the reading it rejects — whether `>` or `≥` applies at the cap boundary, whether rule
+  4.5's sub-stage 2f iterates, what "The weights that are capped at y% in Step 1 are
+  discarded" discards, and what the reconciliation's proxy basis and anchor are.
+- **Published figures are pinned like code.** `docs/reconciliation.md` is generated and
+  refuses hand-typed numerals in its prose; this README is hand-written, so
+  [`test_readme_claims.py`](tests/test_readme_claims.py) checks its figures against the
+  documents they are sourced from and its test count against a live collection.
+
+## Limitations
+
+Stated because they are measured, not because they are suspected.
+
+- **The iteration guard is not a safe bound at full-index scale.** `MAX_ITERATIONS = 100`
+  holds with room to spare on review-sized universes — 20,000 random vectors of 3 to 200
+  names peaked at 6 rounds — but adversarial input is much closer: geometrically decaying
+  masses at the tightest feasible cap took 37 rounds at n=200, 76 at n=500, and exceeded the
+  guard at n=1000, where the engine raises `ConvergenceError` rather than returning a
+  breaching vector. Correct for every universe this repository validates against; unresolved
+  for a Russell-scale one (DECISIONS.md §3, parked pending a decision).
+- **No real-data validation of the UCITS/RIC/40 Act family.** Rule 4.2 is property-tested
+  and smoke-tested, not reconciled: the reconciliation needs a *capped* fund and an uncapped
+  parent whose holdings are both published, and the funds in that shape here track Appendix C
+  indexes. The rule 4.2 evidence is the Russell Top 200 Growth snapshot below.
+- **The smoke test is rebased, and that is a real weakening.** Rule 4.2's Step 4 conserves
+  the top group at exactly 48% while the disclosed five total 47.6%, so no input reproduces
+  both, and rule 4.1.1 explains why: the factors are fixed on prices two weeks before the
+  snapshot. Raw deviation is 0.22pp at worst; scaling both groups to the same total — the
+  comparison the drift argument says is the meaningful one — brings every name inside 0.14pp.
+  The rebasing is what makes the number small, and it is asserted at 0.15pp rather than at
+  whatever the measurement happened to give.
+- **The reserve list is not observable.** `cap_nareit` takes it as an argument and the
+  reconciliation passes an empty one. Exact for REZ, which has no reserve list; a genuine gap
+  for REM, which is therefore checked for constraint satisfaction only.
+- **The reconciliation reads fund holdings, not index constituents,** and its uncapped
+  vector is a proxy: a fund replicates its index to whole shares and to its own tracking
+  discretion, which is what the smallest positions in reconciliation.md §2 are measuring,
+  and the proxy's share-count drift is what its §4 and §5 bound.
+- **Capping factors are recovered, not published.** No file in the fixture set carries a
+  capping factor; every factor in the reconciliation is inferred from two published weight
+  vectors, and reconciliation.md §4 is the measurement of how far that inference can be
+  trusted.
 
 ## Licensing — why there is no corpus in this repo
 
@@ -76,9 +228,11 @@ The methodology PDFs this engine implements are free to download but not free to
 redistribute; LSEG's terms bar reproduction, including storage in a retrieval system, and
 MSCI's do likewise. So `corpus/` and `data/` are gitignored and **no specification PDF or
 downloaded holdings file is ever committed**. `tools/fetch_docs.py` and
-`tools/fetch_holdings.py` re-create them from the publishers on demand. The only data in
-the repo is a handful of short holdings excerpts under `tests/fixtures/`, kept small
-enough to serve as format fixtures.
+`tools/fetch_holdings.py` re-create them from the publishers on demand, and
+`tools/reconcile.py` then regenerates `docs/reconciliation.md` from what is on disk. The
+only data in the repo is a handful of short holdings excerpts under `tests/fixtures/`, kept
+small enough to serve as format fixtures, and the cited numeric tables inside the tests
+themselves.
 
 ## Scope
 
@@ -86,11 +240,13 @@ Capping only — no eligibility screening, free-float adjustment, corporate acti
 review scheduling. The engine imports with zero agent, network or LLM dependencies, which
 is deliberate: a ground-rules question-answering agent is planned as a later layer in this
 repo, and it will import this package as its calculation tool rather than the other way
-round.
+round. The per-stage `trace` every engine returns is that layer's raw material.
 
 ## Status
 
-In progress. Rules 4.3, 4.4 and 4.5 are built and property-tested; rule 4.2 regulatory
-capping, the MSCI golden fixture, and real-data reconciliation are the next tasks. The
-build plan in [`docs/plans/`](docs/plans/) carries the full task list and the definition
-of done.
+The engine is complete as planned: all six capping procedures, the registry, the golden
+fixture and the real-data reconciliation are built and green. What is open is listed under
+Limitations above and, per decision, in [`docs/DECISIONS.md`](docs/DECISIONS.md) — nothing
+is open silently. The build plan in [`docs/plans/`](docs/plans/) carries the full task list
+and the definition of done; [`docs/log.md`](docs/log.md) carries what was tried and what
+failed on the way.
