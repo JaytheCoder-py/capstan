@@ -911,3 +911,282 @@ DECISIONS.md sections 12 and 18.
 — asserts bit-for-bit equality and `c = 1` over generated vectors, gated on
 compliance. Asserting it unconditionally is the mistake section 12 had to
 withdraw for rule 4.5.
+
+## 27. Stage one's "its weight is retained", and the 30% block ceiling
+
+**Ambiguity:** Appendix C stage one is two sentences: "If stocks from reserve
+lists are to be added, the weight of these stocks will be capped at 3% and
+its weight is retained. The combined weight of the stocks drawn from the
+reserve lists may not exceed 30% of the index." Neither says what "retained"
+means, and neither says what to do when the combined weight *does* exceed
+30%.
+
+**Choice:** "retained" means pinned — a reserve-list addition holds its
+stage-one weight through stages 2 to 4 and takes no part in any later
+redistribution. Where the block exceeds 30%, it is scaled proportionately
+onto exactly 30%.
+
+**Reasoning:** on pinning, the alternative reading — cap at 3% and then let
+the stock float up with everything else — cannot be right, because every
+later stage redistributes onto the free companies and a stock left free would
+be lifted straight back off its 3% cap. The 3% would then be a cap on an
+intermediate vector nobody publishes. "Retained" is the word that stops that,
+and pinning is the only mechanism in the procedure that does.
+
+On the ceiling: the cap bites only above ten additions, since ten at 3% is
+exactly 30%. Proportional scaling is the one adjustment that respects the
+ordering rule 5.9.1 imposes on the reserve list itself — additions are ranked
+by FTSE Indicated Dividend Yield, then by float market cap — where truncating
+the list, or shaving the smallest additions, would silently re-rank it. It
+also degrades continuously: eleven additions land on 2.727% each rather than
+ten at 3% and one at nothing.
+
+**Citation:** ground rules v3.7 Appendix C stage one; rule 5.9.2, "Each
+constituent will be capped at 3% and in aggregate shall not exceed 30%";
+rule 5.9.1 for the reserve list's own ranking.
+
+**Scope note:** rule 5.9 maintains a reserve list only for the FTSE Nareit
+All Mortgage Capped Index ("The FTSE All Mortgage Capped Index has a reserve
+list (see rule 5.9 and Appendix B)"), so stage one is inert for every other
+index in the series — including FTSE Nareit All Residential, which is the one
+the reconciliation measures. `cap_nareit` takes `reserve_list` as an argument
+rather than deriving it, because which stocks were drawn at a given review is
+not recoverable from a weight vector.
+
+**Pinning tests:**
+`tests/test_nareit.py::test_reserve_list_additions_are_capped_at_three_percent_and_pinned`
+— R1 finishes on exactly 0.03 while the tail it would otherwise have floated
+with is lifted from 0.43 to 0.52.
+`tests/test_nareit.py::test_a_reserve_stock_already_under_three_percent_is_pinned_not_cut`
+— separates the two halves of "capped ... and retained": nothing is cut, and
+the stock still does not float.
+`tests/test_nareit.py::test_the_reserve_block_is_scaled_back_to_thirty_percent`
+— eleven additions, 33% before the ceiling and 30/11 apiece after it.
+
+## 28. What "the top capping weight will be revaluated" revaluates
+
+**Ambiguity:** footnote * of Appendix C reads, in full, "In the case more
+than two companies require 22.5% capping, then the top capping weight will be
+revaluated." Nothing else in the ground rules uses the phrase "top capping
+weight", and the footnote states no procedure. Two readings are available:
+
+* **(A) the *top capping group's* weight** — the 45% aggregate target is
+  revaluated upward, because three companies at 22.5% already hold 67.5% and
+  footnote ** forbids capping them further;
+* **(B) the *capping weight* applied to the top companies** — the 22.5% level
+  itself is revaluated downward for the group, so that the 45% target is
+  reachable after all.
+
+**Choice:** (B). When more than two companies were capped at 22.5%, footnote
+** is suspended for the top capping group and its members are scaled
+proportionately onto 45% like any other group members. With three companies
+at the cap the group is exactly those three, so each finishes on 15%.
+
+**Reasoning, in order of weight:**
+
+*The asterisk's position.* The marker sits in stage two, on the phrase "is
+capped at 22.5% capping weight\*" — not in stage three, and not on the 45%.
+"Capping weight" is the document's own term for the level a company is capped
+at, introduced in that same sentence. "The top capping weight" is therefore
+most naturally the capping weight of the top companies, which is reading (B).
+Stage three's compound noun is "top capping **group**", and the footnote does
+not use it.
+
+*The objective.* Appendix C opens by stating what the capping is for: "to
+achieve no greater than 22.5% cap in any stock and all stocks above 5% to not
+exceed 45%". Reading (B) meets both halves. Reading (A) abandons the second
+by construction — it publishes an index whose top group holds 67.5% — and a
+footnote that exists to resolve an infeasibility should be read to serve the
+objective where the text permits.
+
+*The trigger is exactly the infeasibility.* "More than two" is not an
+arbitrary threshold. Two companies at 22.5% accumulate to exactly 45.0%,
+which stage three's target still accommodates; three accumulate to 67.5%,
+which no capping of the *other* members can bring back while footnote ** is
+in force. The footnote fires precisely where footnote ** makes stage three
+unreachable, which is what an exception to footnote ** would look like.
+
+*The ambiguity collapses in practice.* Where the footnote fires, the top
+capping group is always exactly the top three companies — the accumulated
+weight is 22.5%, then 45.0% (not *greater than* 45%), then 67.5% — and all
+three are at the cap. So "scale the group proportionately" and "solve for the
+level that makes the group total 45%" are the same computation on equal
+weights, and both give 15%. The choice between mechanisms inside reading (B)
+does not have to be made.
+
+**What is *not* fixed, and is published instead.** With four or more
+companies at 22.5%, the fourth ranks below the group, so stage three never
+sees it and footnote ** stops stage four capping it. The companies over 5%
+then total 67.5% and the objective is missed. Appendix C has no sentence that
+resolves this, so `cap_nareit` publishes the breach and says so in its last
+trace line rather than inventing a fifth stage — the same posture rule 4.2
+takes in section 25.
+
+**Citation:** ground rules v3.7 Appendix C, footnotes * and **, and the
+objective paragraph above the stages.
+
+**Pinning tests:**
+`tests/test_nareit.py::test_more_than_two_companies_at_the_cap_revaluates_the_capping_weight`
+— three at the cap, each finishing on exactly 0.15, and the objective met.
+`tests/test_nareit.py::test_exactly_two_companies_at_the_cap_do_not_revaluate`
+— the other side of "more than two": A and B hold 0.225 apiece.
+`tests/test_nareit.py::test_a_company_left_at_the_cap_outside_the_group_misses_the_objective`
+— the four-company shape, asserting the breach is published rather than
+patched.
+`tests/test_nareit_properties.py::test_the_objective_is_missed_exactly_when_four_companies_reach_the_cap`
+— asserts the predicate in both directions over generated vectors, so neither
+a missed breach nor a spurious one passes. Measured 2026-08-17 over 200
+vectors of 23 to 60 companies: no mismatch in either direction.
+
+## 29. Stage three's stop test, its 4.5% floor, and stage four's "uncapped"
+
+**Ambiguity:** three small gaps in stages three and four, recorded together
+because they interact.
+
+* Stage three: "If the lowest-ranked company in the top capping group is less
+  than 5%, no further capping is needed." Does stage four still run?
+* Stage three: "If the result of this round of capping causes any issues in
+  the top capping group to fall below 4.5%, the weights of those companies
+  will be capped at 4.5%." Is the group then re-proportioned back onto 45%?
+* Stage four caps "the remaining lower ranking **uncapped** companies". What
+  makes a company uncapped?
+
+**Choices:** the stop test ends the procedure, stage four included. The 4.5%
+floor is one pass with no re-proportioning after it, so the group can close
+above 45%. "Uncapped" means not already pinned by stages 1 to 3.
+
+**Reasoning.** On the stop test, "no further capping is needed" is
+unambiguous English, and it is *true*: the test is exactly the appendix's own
+objective. If the group's lowest-ranked member is under 5%, every company
+over 5% sits in a strict prefix of the group, and a strict prefix accumulates
+to no more than 45% by the way the group was chosen — otherwise the group
+would have ended sooner. So the objective already holds and stage four, whose
+purpose is to make the companies over 5% coincide with the group, has nothing
+to do.
+
+On the floor, the sentence is an assignment with no "repeat" and no
+"reweight" after it, unlike stage three's own opening sentence, which says
+"Reweight and re-rank" in as many words. Re-proportioning would also cascade:
+lifting one member and re-scaling the rest can push a second member under
+4.5%. Taking it literally means the group can close above 45% — 49.5% in the
+worked case — and the appendix accepts that, because the floored companies
+land at 4.5%, under the 5% threshold the objective is written against. The
+objective therefore still holds; it is only the 45% *group* figure that
+moves.
+
+On "uncapped", the reading is forced by footnote ** for the one company it
+matters for — a company capped at 22.5% outside the group — and is
+descriptive everywhere else, since companies below the group are not touched
+by stages 1 to 3 in any ordinary index.
+
+**Citation:** ground rules v3.7 Appendix C stages three and four, and the
+objective paragraph.
+
+**Pinning tests:**
+`tests/test_nareit.py::test_no_further_capping_when_the_groups_lowest_member_is_under_five`
+— the vector is returned untouched with every factor at 1, which fails if
+stage four runs.
+`tests/test_nareit.py::test_the_four_and_a_half_floor_lifts_a_member_off_the_proportional_cap`
+— the group closes at 49.5% and the objective is still met.
+`tests/test_nareit.py::test_a_company_left_at_the_cap_outside_the_group_misses_the_objective`
+— pins "uncapped" against footnote **.
+
+## 30. Capping factor convention for Appendix C: `(0, 1]` survives the floor
+
+**Ambiguity:** none in the ground rules, which say nothing about capping
+factors at all. Recorded because the answer is not the one the procedure
+looks like it should give, and because the two engines either side of it
+disagree: rules 4.3/4.4/4.5 produce factors in `(0, 1]`, while rule 4.2
+(section 19) and MSCI 10/40 (section 13) produce factors above 1.
+
+**Choice:** Appendix C's factors are in `(0, 1]`. `invariants.factors_valid`
+applies, and is what the tests assert — not the weaker `factors_positive`.
+
+**Reasoning.** Stage three's floor sentence is the reason to doubt it: "the
+weights of those companies will be capped at 4.5%" sets a company's weight
+*up*, off the value the proportional cap gave it. That is structurally the
+same move as MSCI's assignment of a group entity onto its limit, which is
+exactly why MSCI's factors exceed 1.
+
+It cannot produce a factor above 1 here, and the stop test is why. Stage
+three only runs when the group's lowest-ranked member is at least 5%; every
+other member is at least that; so **every** group member meets the 4.5% floor
+from above, and being set to 4.5% is a cut, not a lift. The floor lifts a
+company relative to its *proportionally capped* weight and never relative to
+the weight it entered stage three with.
+
+That closes the argument for the whole procedure, because every other stage
+is plainly downward: stage one caps at 3% or scales the block down, stage two
+caps at 22.5%, stage three's proportional scale is strictly below 1 (the
+group's members accumulate to more than 45% by construction, so what is left
+for them is less than what they hold), and stage four caps at 4.5%. Every
+company is therefore either pinned at or below where it stood, or free and
+lifted — and `_engine.capping_factors`' anchor puts the free companies on
+exactly 1, so nothing can land above them.
+
+A consequence worth stating: the group's total weight never *rises* during
+stage three, so the companies outside it are never scaled down. That is what
+makes the uncapped companies in a published Nareit index a single common
+ratio against an uncapped proxy, which is the whole basis of the
+reconciliation in `docs/reconciliation.md` — and it is why a published name
+sitting *above* that ratio (see the WELL finding) cannot be the product of
+this appendix.
+
+**Citation:** ground rules v3.7 Appendix C stages one to four; contrast
+DECISIONS.md sections 13 and 19.
+
+**Pinning tests:**
+`tests/test_nareit.py::test_the_floor_does_not_put_a_capping_factor_above_one`
+— asserts `factors_valid` on the worked floor case, where the floored company
+is lifted off a proportional share of zero and still finishes at 0.535.
+`tests/test_nareit_properties.py::test_every_capping_factor_stays_inside_zero_to_one`
+— `factors_valid` over generated vectors. Measured 2026-08-17 over 200
+vectors of 23 to 60 companies: no factor outside `(0, 1]`.
+`tests/test_nareit_properties.py::test_the_uncapped_companies_are_lifted_pro_rata`
+— the pro-rata half of the argument, which is what fixes the anchor.
+
+## 31. Appendix C is a fixpoint exactly when its output meets the objective
+
+**Ambiguity:** none — recorded because the analogous assumption was false for
+rule 4.5 (section 12), true for MSCI 10/40 (section 18) and conditional for
+rule 4.2 (section 26), so it has to be checked rather than inherited.
+
+**The property:** if `cap_nareit` returns an index that meets Appendix C's
+objective, capping it again returns it bit for bit with every factor at
+exactly 1. If it returns one that misses — the four-at-the-cap family of
+section 28 — the second run moves weight.
+
+**Why it holds.** A compliant vector has nothing above 22.5%, so stage two
+caps nothing and pins nothing. Stage three then re-ranks and looks for the
+company at which the accumulated weight first passes 45%. After a completed
+first run the group holds at least 45% and every company outside it is at
+most 4.5%, so that company is either the first one outside the group — at
+most 4.5% — or a member the floor put on exactly 4.5%: the non-floored
+members accumulate to *less* than 45%, because the floored members'
+proportional weights were positive, so the crossing cannot happen at one of
+them. Either way the group's lowest-ranked member is under 5%, the stop test
+fires, and the input dictionary is handed back. The equality is exact rather
+than approximate because no arithmetic happens at all. A run that stopped
+early is a fixpoint for the plainer reason that it changed nothing.
+
+**Why the converse holds.** In the four-at-the-cap shape the fourth company
+keeps 22.5% while the revaluated group members drop to 15%, so on the second
+run the fourth company is the *largest* name in the index. The re-ranking
+builds a different group around it, that group's lowest member is 15%, the
+stop test does not fire, and the procedure caps.
+
+**Measured (2026-08-17):** 200 generated vectors of 23 to 60 companies. Every
+compliant result re-capped to exact equality with every factor at 1.0 and
+zero iterations.
+
+**Consequence for callers:** cap once and publish. Where a second run would
+move weight it is because the first run's output missed the objective, and a
+second pass does not repair it — it produces a different non-compliant index.
+
+**Citation:** ground rules v3.7 Appendix C stage three's stop test; contrast
+DECISIONS.md sections 12, 18 and 26.
+
+**Pinning test:**
+`tests/test_nareit_properties.py::test_a_result_that_meets_the_objective_is_an_exact_fixpoint`
+— asserts bit-for-bit equality and `c = 1`, gated on the objective. Asserting
+it unconditionally is the mistake section 12 had to withdraw for rule 4.5.
