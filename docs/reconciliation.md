@@ -649,7 +649,7 @@ Did the companies the engine capped share one proportional factor, as one scalin
 | set at the 2025-12 review | 20251222 | 20260306 | 36 | 3 | 2 | CHCT, UHT, UMH, CSR, SILA, DHC, VRE, NXRT, ... (14 names in total) | +1.00% |
 | set at the 2026-03 review | 20260323 | 20260605 | 37 | 3 | 1 | WELL, BRT, UHT, CHCT | +4.00% |
 
-Per review, the union of two selections: the 6 companies whose recovered factor agrees to fewest significant figures, and the 6 whose recovered factor moved furthest between the two dates. Both, because neither alone is enough — significant figures are integers, so the worst count is usually a many-way tie, and picking six of a tie by any other key hides the rest. Taking the largest drifts as well guarantees that the drift quoted in the summary row above appears as a row here, whichever company carries it:
+Per review, the union of three selections: the 6 companies whose recovered factor agrees to fewest significant figures, the 6 whose recovered factor moved furthest between the two dates, and PSA, the company section 3's ladder note singles out. The first two because neither alone is enough — significant figures are integers, so the worst count is usually a many-way tie, and picking six of a tie by any other key hides the rest, while taking the largest drifts as well guarantees that the drift quoted in the summary row above appears as a row here, whichever company carries it. The third because that note quotes this table's share-drift measurements for PSA, and a quoted measurement has to be visible as a row to be checked:
 
 | review | company | sig. figs | factor drift | REZ share drift | USRT share drift |
 | --- | --- | --- | --- | --- | --- |
@@ -659,12 +659,14 @@ Per review, the union of two selections: the 6 companies whose recovered factor 
 | 2025-12 | CSR | 2 | +0.453% | +0.165% | -0.244% |
 | 2025-12 | SILA | 2 | +0.435% | +0.004% | -0.387% |
 | 2025-12 | DHC | 2 | +0.362% | +0.023% | -0.295% |
+| 2025-12 | PSA | 2 | +0.152% | +0.115% | +0.006% |
 | 2026-03 | WELL | 1 | +4.002% | -0.000% | -3.843% |
 | 2026-03 | BRT | 1 | -2.682% | +1.844% | +4.656% |
 | 2026-03 | UHT | 1 | -1.697% | -0.256% | +1.471% |
 | 2026-03 | CHCT | 1 | +1.111% | +0.845% | -0.258% |
 | 2026-03 | NXRT | 2 | -0.854% | +0.322% | +1.192% |
 | 2026-03 | SMA | 2 | -0.347% | +0.000% | +0.354% |
+| 2026-03 | PSA | 2 | -0.189% | -0.000% | +0.194% |
 
 **Why this is a test at all.** A capping factor is set once per
 review and does not move until the next one. Both dates in each row sit inside

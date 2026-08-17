@@ -63,6 +63,7 @@ from reconcile_lib import (
     group_agreement,
     implied_ratios,
     individual_standings,
+    ladder_carrier,
     market_value_weights,
     mass_weighted_anchor,
     normalised_by_median,
@@ -703,6 +704,32 @@ def render_separation(
     return lines
 
 
+def values_carrier(
+    reconciliations: Sequence[DateReconciliation],
+) -> str | None:
+    """The company the factor-value narrative singles out, computed once.
+
+    Two consumers, one call.  The values note names this company and quotes
+    the intra-review share-drift measurements for it; the exactness section's
+    per-company table must therefore show its rows, whether or not it lands
+    among the worst agreements.  When the two were computed separately the
+    note went on citing a company the table's selection had stopped showing,
+    so the selection now takes its subject from here.
+    """
+    if not reconciliations:
+        return None
+    values = reconciliations[-1].values
+    if values.shared is None:
+        return None
+    return ladder_carrier(
+        capped=values.capped,
+        implied={row.name: row.implied_factor for row in values.rows},
+        rebuilt=values.corrected,
+        pair=values.shared.best_pair,
+        cap=INDIVIDUAL_CAP,
+    )
+
+
 def render(
     reconciliations: Sequence[DateReconciliation],
     comparisons: Sequence[IntraReview],
@@ -757,7 +784,7 @@ def render(
     body += render_values(reconciliations, comparisons)
 
     body += [f"## {SECTIONS['exactness']}. How exact are the recovered factors?", ""]
-    body += render_intra_review(comparisons)
+    body += render_intra_review(comparisons, values_carrier(reconciliations))
 
     body += [f"## {SECTIONS['well']}. The WELL anomaly", ""]
     body += render_well(reconciliations)
@@ -982,8 +1009,16 @@ def render_values(
     return lines
 
 
-def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
-    """The same review's factors, recovered twice."""
+def render_intra_review(
+    comparisons: Sequence[IntraReview], carrier: str | None
+) -> list[str]:
+    """The same review's factors, recovered twice.
+
+    ``carrier`` is the company the values note singles out (``values_carrier``
+    computes it for both).  Its rows are always selected, because that note
+    quotes this table's share-drift measurements for it and a quoted
+    measurement has to be visible as a row to be checked.
+    """
     lines = [
         (
             "| review | observed | and | common names | median sig. figs | "
@@ -1009,9 +1044,25 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
             f"{entry.drift[tied[0]] * 100:+.2f}% |"
         )
     worst_shown = 6
-    lines += [
-        "",
-        (
+    if carrier is not None:
+        caption = (
+            f"Per review, the union of three selections: the {worst_shown} "
+            f"companies whose recovered factor agrees to fewest significant "
+            f"figures, the {worst_shown} whose recovered factor moved "
+            f"furthest between the two dates, and {carrier}, the company "
+            f"section {SECTIONS['values']}'s ladder note singles out. The "
+            "first two because neither alone is enough — significant figures "
+            "are integers, so the worst count is usually a many-way tie, and "
+            "picking six of a tie by any other key hides the rest, while "
+            "taking the largest drifts as well guarantees that the drift "
+            "quoted in the summary row above appears as a row here, "
+            "whichever company carries it. The third because that note "
+            "quotes this table's share-drift measurements for "
+            f"{carrier}, and a quoted measurement has to be visible as a row "
+            "to be checked:"
+        )
+    else:
+        caption = (
             f"Per review, the union of two selections: the {worst_shown} "
             f"companies whose recovered factor agrees to fewest significant "
             f"figures, and the {worst_shown} whose recovered factor moved "
@@ -1021,9 +1072,8 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
             "key hides the rest. Taking the largest drifts as well guarantees "
             "that the drift quoted in the summary row above appears as a row "
             "here, whichever company carries it:"
-        ),
-        "",
-    ]
+        )
+    lines += ["", caption, ""]
     lines += [
         (
             "| review | company | sig. figs | factor drift | "
@@ -1038,6 +1088,8 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
         )
         by_drift = sorted(entry.names, key=lambda name: -abs(entry.drift[name]))
         chosen = set(by_figures[:worst_shown]) | set(by_drift[:worst_shown])
+        if carrier is not None and carrier in entry.figures:
+            chosen.add(carrier)
         ranked = sorted(
             chosen,
             key=lambda name: (entry.figures[name], -abs(entry.drift[name])),
@@ -1459,28 +1511,15 @@ def note_values(
         )
     ladder = "; ".join(gaps)
 
-    # The company that carries the ladder: capped, above the factor the shared
-    # pair agree on, and *not* the one the rebuild puts on the individual cap
-    # (that one is WELL, whose gap stage two already explains).  A tenth of a
-    # percentage point is a generous reading of "on the cap", since the
-    # rebuild lands within a hundredth of one.
+    # The company that carries the ladder comes from the same call that feeds
+    # the exactness table's row selection (``values_carrier``), so the drift
+    # measurements this note quotes are always visible as rows in that table.
     latest = reconciliations[-1]
     shared_pair = latest.values.shared
     implied = {row.name: row.implied_factor for row in latest.values.rows}
-    pair_level = (
-        implied[shared_pair.best_pair[0]] if shared_pair is not None else 1.0
-    )
-    carriers = [
-        name
-        for name in latest.values.capped
-        if shared_pair is not None
-        and name not in shared_pair.best_pair
-        and implied[name] > pair_level
-        and abs(latest.values.corrected[name] - INDIVIDUAL_CAP) > 0.001
-    ]
-    if carriers and comparisons:
-        carrier = max(carriers, key=lambda name: implied[name])
-        gap = implied[carrier] / pair_level - 1.0
+    carrier = values_carrier(reconciliations)
+    if carrier is not None and shared_pair is not None and comparisons:
+        gap = implied[carrier] / implied[shared_pair.best_pair[0]] - 1.0
         moves = [
             (
                 entry.review,

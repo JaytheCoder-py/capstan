@@ -29,6 +29,7 @@ from reconcile_lib import (
     group_agreement,
     implied_ratios,
     individual_standings,
+    ladder_carrier,
     market_value_weights,
     mass_weighted_anchor,
     normalised_by_median,
@@ -809,3 +810,74 @@ def test_conjoin_reports_whether_its_subject_is_plural() -> None:
     """So the sentence around it can agree with what it actually lists."""
     assert plural(["A"]) is False
     assert plural(["A", "B"]) is True
+
+
+# --- the company that carries the factor ladder -----------------------------
+
+
+def test_ladder_carrier_names_the_capped_company_above_the_shared_pair() -> None:
+    """The values narrative singles out one company, so the choice is computed.
+
+    Capped, sitting above the factor the best-agreeing pair share, and not the
+    company the rebuild puts on the individual cap -- stage two already
+    explains that one.  The same call feeds the intra-review table's row
+    selection, so the narrative cannot quote share-drift measurements for a
+    company the table leaves out.
+    """
+    carrier = ladder_carrier(
+        capped=["W", "P", "V", "E"],
+        implied={"W": 1.05, "P": 0.95, "V": 0.91, "E": 0.91},
+        rebuilt={"W": 0.225, "P": 0.09, "V": 0.08, "E": 0.06},
+        pair=("V", "E"),
+        cap=0.225,
+    )
+    # W sits above the pair too, but the rebuild puts it on the cap.
+    assert carrier == "P"
+
+
+def test_ladder_carrier_prefers_the_company_with_the_widest_gap() -> None:
+    """Two qualifiers: the one further above the shared pair carries it."""
+    carrier = ladder_carrier(
+        capped=["A", "B", "V", "E"],
+        implied={"A": 0.94, "B": 0.97, "V": 0.91, "E": 0.91},
+        rebuilt={"A": 0.08, "B": 0.07, "V": 0.06, "E": 0.05},
+        pair=("V", "E"),
+        cap=0.225,
+    )
+    assert carrier == "B"
+
+
+def test_ladder_carrier_is_none_when_only_the_pinned_company_is_above() -> None:
+    """A company within tolerance of the cap counts as pinned, not a carrier."""
+    carrier = ladder_carrier(
+        capped=["W", "V", "E"],
+        implied={"W": 1.05, "V": 0.91, "E": 0.91},
+        rebuilt={"W": 0.2251, "V": 0.08, "E": 0.06},
+        pair=("V", "E"),
+        cap=0.225,
+    )
+    assert carrier is None
+
+
+def test_ladder_carrier_is_none_without_a_shared_pair() -> None:
+    """No shared pair means no level to sit above."""
+    carrier = ladder_carrier(
+        capped=["W"],
+        implied={"W": 1.05},
+        rebuilt={"W": 0.09},
+        pair=None,
+        cap=0.225,
+    )
+    assert carrier is None
+
+
+def test_ladder_carrier_requires_a_value_for_every_capped_company() -> None:
+    """A missing factor is a broken comparison, not a quiet exclusion."""
+    with pytest.raises(ReconciliationError, match="Q"):
+        ladder_carrier(
+            capped=["Q", "V", "E"],
+            implied={"V": 0.91, "E": 0.91},
+            rebuilt={"V": 0.08, "E": 0.06},
+            pair=("V", "E"),
+            cap=0.225,
+        )

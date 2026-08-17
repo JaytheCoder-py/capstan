@@ -833,6 +833,62 @@ def group_agreement(
     return GroupAgreement(worst[0], best[0], worst[1], best[1])
 
 
+def ladder_carrier(
+    capped: Sequence[str],
+    implied: Mapping[str, float],
+    rebuilt: Mapping[str, float],
+    pair: tuple[str, str] | None,
+    cap: float,
+    tolerance: float = 0.001,
+) -> str | None:
+    """The capped company left carrying the factor ladder, if there is one.
+
+    The factor-value narrative singles out one company: capped, sitting above
+    the implied factor the best-agreeing ``pair`` share, and not the company
+    the rebuild puts on the individual ``cap`` -- stage two already explains
+    that one's gap.  Where more than one company qualifies, the one furthest
+    above the pair carries the ladder.  ``tolerance`` is how far a rebuilt
+    weight may sit from ``cap`` and still count as pinned there; the default
+    is a tenth of a percentage point, generous because the rebuild lands
+    within a hundredth.
+
+    This selection is a *narrative subject*, so it is computed here rather
+    than inline: the sentence that names the company also quotes the
+    intra-review share-drift measurements for it, and the table those
+    measurements live in selects its rows through this same function.  One
+    computation, two consumers, no way for the prose to cite a row the table
+    does not carry.
+
+    Returns ``None`` when there is no shared pair or nothing qualifies.
+
+    Raises:
+        ReconciliationError: a capped or pair company is missing an implied
+            factor or a rebuilt weight.
+    """
+    if pair is None:
+        return None
+    absent = sorted(
+        name
+        for name in {*capped, *pair}
+        if name not in implied or name not in rebuilt
+    )
+    if absent:
+        raise ReconciliationError(
+            f"no implied factor or rebuilt weight for {', '.join(absent)}"
+        )
+    level = implied[pair[0]]
+    carriers = [
+        name
+        for name in capped
+        if name not in pair
+        and implied[name] > level
+        and abs(rebuilt[name] - cap) > tolerance
+    ]
+    if not carriers:
+        return None
+    return max(carriers, key=lambda name: implied[name])
+
+
 def normalised_by_median(
     values: Mapping[str, float], names: Sequence[str]
 ) -> dict[str, float]:
