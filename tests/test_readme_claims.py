@@ -178,15 +178,60 @@ def rebuild_deviations(reconciliation: str) -> list[float]:
     Those tables are the ones with a `rebuilt (corrected)` column, which is
     what makes them findable without depending on the surrounding prose.
     """
-    deviations: list[float] = []
+    return [abs(value) for _, value in _rebuild_rows(reconciliation, CORRECTED)]
+
+
+#: The two §3 rebuild-table shapes, as `(column count, index of the "vs
+#: limit" cell)`.  The six-column table ends in a status column, so its
+#: deviation is second from the right; the four-column one ends in the
+#: deviation itself.
+CORRECTED = (6, 4)
+REJECTED = (4, 3)
+
+
+def _rebuild_rows(
+    reconciliation: str, shape: tuple[int, int]
+) -> list[tuple[tuple[str, str], float]]:
+    """`((review, constraint), vs-limit)` for one shape of §3 rebuild table.
+
+    Section 3 prints two per review: the six-column table on the capping
+    input Appendix C actually used, and the four-column one on the rejected
+    pre-review-share-count basis.  Both are keyed by the review heading
+    above them and the constraint in their first cell, which is what lets
+    the two be paired.  The `pp` cell is the discriminator — the only other
+    four-column table in the document is the review calendar, whose last
+    column is a session count.
+    """
+    columns, deviation = shape
+    rows: list[tuple[tuple[str, str], float]] = []
+    review = ""
     for line in reconciliation.splitlines():
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if len(cells) != 6 or not line.startswith("|"):
+        heading = re.match(r"^#### (\d{4}-\d{2}-\d{2})", line)
+        if heading:
+            review = heading.group(1)
+        if not line.startswith("|"):
             continue
-        match = re.fullmatch(r"([+-]\d+\.\d+) pp", cells[4])
-        if match and cells[5] in {"within", "breach"}:
-            deviations.append(abs(float(match.group(1))))
-    return deviations
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if len(cells) != columns:
+            continue
+        match = re.fullmatch(r"([+-]\d+\.\d+) pp", cells[deviation])
+        if match and (shape == REJECTED or cells[5] in {"within", "breach"}):
+            rows.append(((review, cells[0]), float(match.group(1))))
+    return rows
+
+
+#: Enough of the number words to read the README's own phrasing back.  A
+#: word outside this map fails the test with a message rather than being
+#: silently skipped.
+WORD_NUMBERS = {
+    "ten": 10.0,
+    "fifteen": 15.0,
+    "twenty": 20.0,
+    "fifty": 50.0,
+    "a hundred": 100.0,
+    "two hundred": 200.0,
+    "five hundred": 500.0,
+}
 
 
 def test_the_rebuild_bound_the_readme_states_holds_in_the_document(
@@ -209,6 +254,55 @@ def test_the_rebuild_bound_the_readme_states_holds_in_the_document(
     # And the bound is not vacuous: a README that inflated it to "within
     # 5 pp" would be true and useless.
     assert bound <= 2 * max(deviations)
+
+
+def test_the_rejected_basis_gap_the_readme_states_holds_on_every_row(
+    readme: str, reconciliation: str
+) -> None:
+    """How much wider the wrong input basis lands, on every row that pairs.
+
+    The README states this twice, at two strengths, and the reason is that
+    one number does not cover both constraints: the individual cap is out by
+    two orders of magnitude and more on every review, while December's
+    aggregate row is out by a factor in the teens.  A single "and more"
+    floor quoted from the individual cap would be false of that row — which
+    is how this test came to exist — so both floors are read out of the
+    sentence and checked against the rows they claim to cover.
+
+    Six of the ten rows pair: the rejected-basis tables carry the individual
+    cap and the aggregate block, and no residual row.
+    """
+    corrected = dict(_rebuild_rows(reconciliation, CORRECTED))
+    ratios = [
+        (key[1], abs(value / corrected[key]))
+        for key, value in _rebuild_rows(reconciliation, REJECTED)
+    ]
+
+    assert len(ratios) == 6, ratios
+    assert len(corrected) == 10, sorted(corrected)
+
+    floors = {
+        "everywhere": re.search(
+            r"by\s+a factor of ([a-z ]+?) and more everywhere", readme
+        ),
+        "the individual cap": re.search(
+            r"and of ([a-z ]+?) and more on the individual cap", readme
+        ),
+    }
+    for where, match in floors.items():
+        assert match, f"the README no longer states a rejected-basis gap for {where}"
+        phrase = match.group(1)
+        assert phrase in WORD_NUMBERS, phrase
+        floor = WORD_NUMBERS[phrase]
+        covered = [
+            ratio
+            for label, ratio in ratios
+            if where == "everywhere" or label == "WELL"
+        ]
+        assert min(covered) >= floor, (where, floor, sorted(covered))
+        # Not vacuous either, with enough slack that a regeneration moving
+        # the worst row does not fail the README for being conservative.
+        assert floor * 4 >= min(covered), (where, floor, min(covered))
 
 
 # --------------------------------------------------------------------------

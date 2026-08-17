@@ -499,3 +499,45 @@ and the information is already available two ways: the last trace line says
 
 **Gates.** 469 tests pass in 85s (up from 432: 24 registry tests, 13 README
 claims tests); `ruff check .` and `mypy --strict` clean over 43 files.
+
+## 2026-08-17 — Task 8 review fixes
+
+Two Important findings, both single sentences of the README, both the same
+species: a claim scoped more widely than the rows behind it.
+
+**1. The rejected-basis gap was quoted from one row and asserted of all of
+them.** "Lands wider by a factor of fifty and more, on every review" was
+computed from the individual-cap rows only. Section 3's rebuild tables pair
+six rows across the two bases — the individual cap and the aggregate block
+on each of three reviews; the 4.5% residual row has no rejected-basis
+counterpart — and the ratios are 158.3, 16.5, 15602.0, 4822.0, 1220.6 and
+557.2. December's aggregate row is 16.5, so "fifty and more" was false of it.
+Fixed by stating both floors at the scope each covers: fifteen and more on
+all six, a hundred and more on the individual cap. Both are now recomputed
+from the document by
+`test_the_rejected_basis_gap_the_readme_states_holds_on_every_row`, which
+reads the two floors out of the sentence and checks each against the rows it
+claims.
+
+**2. The Headline results section said every figure in it came from
+`docs/reconciliation.md`.** Six did not: 63 cells and 10 scalars come from
+`tests/test_msci_10_40.py`, and 32,000/191 and 3,803/3.8e-3 from
+DECISIONS.md §25 and §12. The intro now scopes that promise to the table and
+names the two further sources, and the MSCI paragraph cites the test file it
+takes its counts from.
+
+Four reviewer minors folded in: the smoke-test bullet names its snapshot
+(Russell Top 200 Growth against its RIC Capped index, 28 June 2024); the
+five scalars listed after "10 published scalars" are marked as a sample;
+"rebuilds each capped index" is now "the capped index at each review", REM
+being constraint-checked and never rebuilt; and "lands all three published
+constraints" is "lands on", five of the ten rebuild rows being labelled
+breach at 0.0055pp or less.
+
+Probed the new pin with six seeded defects; five failed as intended. The
+sixth — deflating the everywhere floor from fifteen to ten — passes, and
+should: ten is still true of every row, and the vacuity guard is set to
+catch an order-of-magnitude deflation rather than a conservative one.
+
+470 tests pass (the new pin is the 470th); `ruff check .` and
+`mypy --strict` clean.
