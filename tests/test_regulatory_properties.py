@@ -45,20 +45,20 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from capstan.invariants import (
+from capengine.invariants import (
     aggregate_within,
     factors_positive,
     factors_reproduce_weights,
     respects_cap,
     sums_to_one,
 )
-from capstan.regulatory import (
+from capengine.regulatory import (
     COMBINATION_THRESHOLD,
     VARIANTS,
     RegulatoryVariant,
     cap_regulatory,
 )
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
 
 #: Bounded away from zero so a constituent does not sit at 1e-300, where
 #: the lift that carries it is measuring float underflow rather than the

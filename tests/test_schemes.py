@@ -22,15 +22,15 @@ from pathlib import Path
 
 import pytest
 
-from capstan import msci_10_40, nareit, regulatory, three_level
-from capstan.errors import CappingInputError
-from capstan.msci_10_40 import cap_msci_10_40
-from capstan.nareit import cap_nareit
-from capstan.regulatory import VARIANTS, cap_regulatory
-from capstan.schemes import CapResult, NamedScheme, registry, scheme
-from capstan.single_level import cap_single_level
-from capstan.three_level import cap_three_level
-from capstan.two_level import cap_two_level
+from capengine import msci_10_40, nareit, regulatory, three_level
+from capengine.errors import CappingInputError
+from capengine.msci_10_40 import cap_msci_10_40
+from capengine.nareit import cap_nareit
+from capengine.regulatory import VARIANTS, cap_regulatory
+from capengine.schemes import CapResult, NamedScheme, registry, scheme
+from capengine.single_level import cap_single_level
+from capengine.three_level import cap_three_level
+from capengine.two_level import cap_two_level
 
 #: A 25-company vector, concentrated enough at the top that every scheme in
 #: the registry has something to do and large enough for every engine's
@@ -86,19 +86,19 @@ def test_the_registry_carries_the_published_parameters_for_every_scheme() -> Non
 def test_every_scheme_names_the_engine_that_runs_it() -> None:
     """The registry's job is the mapping, so the mapping is asserted."""
     assert {key: entry.engine for key, entry in registry().items()} == {
-        "SINGLE_10": "capstan.single_level.cap_single_level",
-        "FTSE_10_5_40": "capstan.three_level.cap_three_level",
-        "FTSE_UCITS": "capstan.regulatory.cap_regulatory",
-        "FTSE_UCITS_30_18": "capstan.regulatory.cap_regulatory",
-        "RIC": "capstan.regulatory.cap_regulatory",
-        "RIC_22_5_45": "capstan.regulatory.cap_regulatory",
-        "RIC_6_45": "capstan.regulatory.cap_regulatory",
-        "RIC_10_45": "capstan.regulatory.cap_regulatory",
-        "RIC_10_48": "capstan.regulatory.cap_regulatory",
-        "40_ACT": "capstan.regulatory.cap_regulatory",
-        "40_ACT_15_22_5": "capstan.regulatory.cap_regulatory",
-        "NAREIT_CAPPED": "capstan.nareit.cap_nareit",
-        "MSCI_10_40": "capstan.msci_10_40.cap_msci_10_40",
+        "SINGLE_10": "capengine.single_level.cap_single_level",
+        "FTSE_10_5_40": "capengine.three_level.cap_three_level",
+        "FTSE_UCITS": "capengine.regulatory.cap_regulatory",
+        "FTSE_UCITS_30_18": "capengine.regulatory.cap_regulatory",
+        "RIC": "capengine.regulatory.cap_regulatory",
+        "RIC_22_5_45": "capengine.regulatory.cap_regulatory",
+        "RIC_6_45": "capengine.regulatory.cap_regulatory",
+        "RIC_10_45": "capengine.regulatory.cap_regulatory",
+        "RIC_10_48": "capengine.regulatory.cap_regulatory",
+        "40_ACT": "capengine.regulatory.cap_regulatory",
+        "40_ACT_15_22_5": "capengine.regulatory.cap_regulatory",
+        "NAREIT_CAPPED": "capengine.nareit.cap_nareit",
+        "MSCI_10_40": "capengine.msci_10_40.cap_msci_10_40",
     }
 
 
@@ -247,9 +247,9 @@ def test_the_registry_covers_every_engine_in_the_package() -> None:
     be absent, and both for a stated reason.
     """
     named = {entry.engine for entry in registry().values()}
-    source = Path(__file__).resolve().parent.parent / "src" / "capstan"
+    source = Path(__file__).resolve().parent.parent / "src" / "capengine"
     public = {
-        f"capstan.{path.stem}.{name}"
+        f"capengine.{path.stem}.{name}"
         for path in source.glob("*.py")
         if not path.stem.startswith("_")
         for name in re.findall(
@@ -262,11 +262,11 @@ def test_the_registry_covers_every_engine_in_the_package() -> None:
         # Rule 4.2.1 states UCITS 30/18 as a rule 4.3 scheme, so the
         # registry reaches `cap_two_level` the way the guide does — through
         # `cap_regulatory`'s own delegation, pinned above.
-        "capstan.two_level.cap_two_level",
+        "capengine.two_level.cap_two_level",
         # One iteration of Appendix II, not the procedure: it exists to
         # reproduce the worked example and takes pivots a caller has no way
         # to choose (DECISIONS.md §14).
-        "capstan.msci_10_40.cap_at_pivots",
+        "capengine.msci_10_40.cap_at_pivots",
     }
 
 

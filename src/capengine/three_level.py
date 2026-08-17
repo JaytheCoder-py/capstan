@@ -61,16 +61,16 @@ Three things the rule leaves open, each recorded in DECISIONS.md:
 from collections.abc import Mapping
 from typing import Final
 
-from capstan._engine import (
+from capengine._engine import (
     cap_and_redistribute,
     capping_factors,
     pin_and_redistribute,
     rank_by_weight,
     validate_weight_vector,
 )
-from capstan._text import summarise_names
-from capstan.errors import ConvergenceError, InfeasibleCapError
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine._text import summarise_names
+from capengine.errors import ConvergenceError, InfeasibleCapError
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
 
 #: Stage 1's cap, and the individual limit the finished index must meet.
 INDIVIDUAL_CAP: Final = 0.10

@@ -9,14 +9,14 @@ which line of the guide it disagrees with.
 
 import pytest
 
-from capstan import regulatory
-from capstan.errors import CappingInputError, ConvergenceError, InfeasibleCapError
-from capstan.invariants import (
+from capengine import regulatory
+from capengine.errors import CappingInputError, ConvergenceError, InfeasibleCapError
+from capengine.invariants import (
     factors_positive,
     factors_reproduce_weights,
     respects_cap,
 )
-from capstan.regulatory import (
+from capengine.regulatory import (
     COMBINATION_THRESHOLD,
     RIC,
     UCITS,
@@ -24,8 +24,8 @@ from capstan.regulatory import (
     VARIANTS,
     cap_regulatory,
 )
-from capstan.schemes import EPS
-from capstan.two_level import cap_two_level
+from capengine.schemes import EPS
+from capengine.two_level import cap_two_level
 
 
 def flat(count: int, mass: float, prefix: str = "S") -> dict[str, float]:

@@ -8,8 +8,8 @@ measured numbers if any.
 Created the package skeleton and toolchain: `pyproject.toml` (src layout,
 `>=3.12`, dev dependency group `pytest`/`hypothesis`/`mypy`/`ruff`,
 optional `fetch` group `pypdf`, `mypy --strict`, `ruff` with isort,
-`pytest` testpaths); `src/capstan/__init__.py` (`__version__ = "0.1.0"`)
-and `src/capstan/py.typed`; `src/capstan/schemes.py` with `EPS = 1e-12`,
+`pytest` testpaths); `src/capengine/__init__.py` (`__version__ = "0.1.0"`)
+and `src/capengine/py.typed`; `src/capengine/schemes.py` with `EPS = 1e-12`,
 `MAX_ITERATIONS = 100`, and the frozen `CapScheme`/`CapResult`
 dataclasses (no engine logic); `.github/workflows/ci.yml`; `.venv` created
 with Python 3.12 and dev deps installed into it; `docs/DECISIONS.md`
@@ -23,9 +23,9 @@ no engine logic exists.
 
 ## 2026-08-17 — Task 3: Rule 4.4 single-level capping
 
-Built `src/capstan/single_level.py` (`cap_single_level`), the first
-version of `src/capstan/invariants.py` (`sums_to_one`, `respects_cap`,
-`factors_valid`, `proportions_preserved`), and `src/capstan/errors.py`
+Built `src/capengine/single_level.py` (`cap_single_level`), the first
+version of `src/capengine/invariants.py` (`sums_to_one`, `respects_cap`,
+`factors_valid`, `proportions_preserved`), and `src/capengine/errors.py`
 (`CappingError` and the three subclasses `CappingInputError`,
 `InfeasibleCapError`, `ConvergenceError`). Rule 4.4.1's wording was read
 back off `corpus/capping-methodology-guide.pdf` page 11 with pypdf and
@@ -81,12 +81,12 @@ first 8 plus a total (`_summarise_names`), TDD'd like everything else.
 
 ## 2026-08-17 — Task 4: Rules 4.3 (two-level) and 4.5 (three-level ladder)
 
-Built `src/capstan/two_level.py` (`cap_two_level`) and
-`src/capstan/three_level.py` (`cap_three_level`), extracted the moves both
-share with rule 4.4 into `src/capstan/_engine.py`, moved the name-list
-truncation into `src/capstan/_text.py` so the invariants can use it
+Built `src/capengine/two_level.py` (`cap_two_level`) and
+`src/capengine/three_level.py` (`cap_three_level`), extracted the moves both
+share with rule 4.4 into `src/capengine/_engine.py`, moved the name-list
+truncation into `src/capengine/_text.py` so the invariants can use it
 without an import cycle, and added `aggregate_within` to
-`src/capstan/invariants.py` — the shape of every aggregate constraint in
+`src/capengine/invariants.py` — the shape of every aggregate constraint in
 the guide, rule 4.5's 5%/40% included.
 
 **Where the fetched guide governed over the brief.** Both rules were read
@@ -238,7 +238,7 @@ capped, 3,924 refused as infeasible and **0 convergence failures**; and
 
 ## 2026-08-17 — Task 5: MSCI 10/40 and the golden fixture
 
-`src/capstan/msci_10_40.py`, from the MSCI 10/40 Indexes Methodology
+`src/capengine/msci_10_40.py`, from the MSCI 10/40 Indexes Methodology
 (August 2021), sections 3.2–3.4 and Appendices I–III.
 
 **Standalone, not built on `_engine`.** The three FTSE rules are all the
@@ -316,7 +316,7 @@ Six new DECISIONS entries, §13–§18. 251 tests pass in 42s;
 
 ## 2026-08-17 — Task 6: Rule 4.2 regulatory capping
 
-`src/capstan/regulatory.py`: `cap_regulatory(weights, variant)` over all
+`src/capengine/regulatory.py`: `cap_regulatory(weights, variant)` over all
 nine variants of rule 4.2.1, with the six-step procedure, both company-count
 branches, and the E.3 overflow loop.
 
@@ -423,7 +423,7 @@ their mutants survived a first run — is unaffected.
 
 ## 2026-08-17 — Task 8: the registry, the README, and the ledger
 
-**`src/capstan/schemes.py` gained the named-scheme registry.** Thirteen
+**`src/capengine/schemes.py` gained the named-scheme registry.** Thirteen
 entries covering all six engines: the nine variants of rule 4.2.1,
 `NAREIT_CAPPED`, `MSCI_10_40`, `SINGLE_10` and `FTSE_10_5_40`. Each carries
 the document its parameters come from, a `CapScheme` stating the constraint

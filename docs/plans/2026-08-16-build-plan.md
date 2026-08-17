@@ -1,4 +1,4 @@
-# capstan — index weight-capping engine: build plan
+# CapEngine — index weight-capping engine: build plan
 
 **Date:** 2026-08-16 · **Status:** executing (subagent-driven, TDD mandatory)
 **Mode:** agent-built — implementer subagents write all code test-first; controller orchestrates and reviews; Jason directs and owns decisions.
@@ -30,9 +30,9 @@ Full inventory in memory note `capping-engine-data-viability`. Essentials:
 ### Layout
 
 ```
-capstan/
+CapEngine/
   pyproject.toml            # >=3.12; mypy --strict; ruff; pytest + hypothesis
-  src/capstan/
+  src/capengine/
     schemes.py              # CapScheme, CapResult, EPS, MAX_ITERATIONS, registry
     single_level.py         # Rule 4.4  (closed-form factor E.13 cross-check)
     two_level.py            # Rule 4.3
@@ -88,24 +88,24 @@ These bind every task. Copy verbatim into reviewer dispatches.
 
 ## Open choices (Jason can override)
 
-Name `capstan`; MSCI in scope (carries the only golden fixture; "constraint is law, algorithm is provider design" framing); float64 over Decimal.
+Name `CapEngine`; MSCI in scope (carries the only golden fixture; "constraint is law, algorithm is provider design" framing); float64 over Decimal.
 
 ---
 
 ## Task 1: Scaffold
 
-Create the package skeleton and toolchain. Repo is already initialized on branch `build/engine` with the plan committed; work in `C:\Users\jason\OneDrive\Desktop\Projects\lseg training\capstan`.
+Create the package skeleton and toolchain. Repo is already initialized on branch `build/engine` with the plan committed; work in `C:\Users\jason\OneDrive\Desktop\Projects\lseg training\CapEngine`.
 
 Deliverables:
 
-1. `pyproject.toml`: project `capstan`, `requires-python = ">=3.12"`, src layout (`src/capstan/`), no runtime dependencies. Dev dependency group: `pytest`, `hypothesis`, `mypy`, `ruff`. Optional group `fetch`: `pypdf` (used only by `tools/`, never by `src/capstan/`). Configure `mypy --strict` (packages `capstan`, plus `tests` as typed), `ruff` (defaults + isort), `pytest` (testpaths `tests`).
-2. `src/capstan/__init__.py` with `__version__ = "0.1.0"` and `src/capstan/py.typed`.
-3. `src/capstan/schemes.py`: `EPS: Final = 1e-12`, `MAX_ITERATIONS: Final = 100`, frozen dataclass `CapScheme(individual_cap: float, group_threshold: float | None, group_cap: float | None, residual_cap: float | None)`, frozen dataclass `CapResult(weights: dict[str, float], factors: dict[str, float], iterations: int, trace: list[str])`. No engine logic yet.
+1. `pyproject.toml`: project `capengine`, `requires-python = ">=3.12"`, src layout (`src/capengine/`), no runtime dependencies. Dev dependency group: `pytest`, `hypothesis`, `mypy`, `ruff`. Optional group `fetch`: `pypdf` (used only by `tools/`, never by `src/capengine/`). Configure `mypy --strict` (packages `capengine`, plus `tests` as typed), `ruff` (defaults + isort), `pytest` (testpaths `tests`).
+2. `src/capengine/__init__.py` with `__version__ = "0.1.0"` and `src/capengine/py.typed`.
+3. `src/capengine/schemes.py`: `EPS: Final = 1e-12`, `MAX_ITERATIONS: Final = 100`, frozen dataclass `CapScheme(individual_cap: float, group_threshold: float | None, group_cap: float | None, residual_cap: float | None)`, frozen dataclass `CapResult(weights: dict[str, float], factors: dict[str, float], iterations: int, trace: list[str])`. No engine logic yet.
 4. Extend `.gitignore`: `corpus/`, `data/`, `.venv/`, `__pycache__/`, `.pytest_cache/`, `.mypy_cache/`, `.ruff_cache/`, `dist/` (keep the existing `.superpowers/` line).
 5. `.github/workflows/ci.yml`: on push/PR — install dev deps, run `ruff check .`, `mypy --strict`, `pytest`. Single job, Python 3.12, no network use in tests.
 6. Create `.venv` (`python -m venv .venv`), install dev deps into it, and use it for all verification. Record exact commands in the report.
 7. `docs/DECISIONS.md` seeded with the six entries from the plan's "DECISIONS.md seed entries" section (ambiguity + choice + citation; "pinning test" column marked *pending* until the relevant engine task lands). `docs/log.md` created with its first entry.
-8. One smoke test `tests/test_scaffold.py`: imports `capstan`, asserts `__version__`, constructs a `CapScheme` and a `CapResult`. (Scaffold is the TDD config exemption; this test proves the harness runs.)
+8. One smoke test `tests/test_scaffold.py`: imports `capengine`, asserts `__version__`, constructs a `CapScheme` and a `CapResult`. (Scaffold is the TDD config exemption; this test proves the harness runs.)
 
 Acceptance: `ruff check .` clean; `mypy --strict` clean; `pytest` 1 passing test with pristine output; CI YAML parses (`python -c "import yaml; yaml.safe_load(open('.github/workflows/ci.yml'))"` — pyyaml may be installed into the venv for this check only, or validate by eye and say so); everything committed.
 
@@ -129,7 +129,7 @@ https://www.lseg.com/content/dam/ftse-russell/en_us/documents/policy-documents/f
 https://www.msci.com/eqb/methodology/meth_docs/MSCI_10_40_Indexes_Methodology_Aug2021.pdf
 ```
 
-Validation logic (pure functions in `src/capstan/` is wrong — this is tool-side; put pure helpers in `tools/fetch_lib.py`, tested offline): response must start with `%PDF-` magic bytes (the LSEG 404 page is HTML, historically exactly 54,872 bytes — treat any non-`%PDF-` response as failure and name the size in the error); extract a version/date string from page 1 text via `pypdf` (e.g. "v5.2, June 2026") with a tolerant regex; write `corpus/manifest.json`: url, filename, sha256, bytes, version string (or null), fetched_at timestamp passed in or from clock.
+Validation logic (pure functions in `src/capengine/` is wrong — this is tool-side; put pure helpers in `tools/fetch_lib.py`, tested offline): response must start with `%PDF-` magic bytes (the LSEG 404 page is HTML, historically exactly 54,872 bytes — treat any non-`%PDF-` response as failure and name the size in the error); extract a version/date string from page 1 text via `pypdf` (e.g. "v5.2, June 2026") with a tolerant regex; write `corpus/manifest.json`: url, filename, sha256, bytes, version string (or null), fetched_at timestamp passed in or from clock.
 
 ### `tools/fetch_holdings.py`
 
@@ -141,7 +141,7 @@ https://www.blackrock.com/varnish-api/blk-one01-product-data/product-data/api/v1
 
 Funds: REZ = 239545, REM = 239543, USRT = 239544. A `--fixtures` mode downloads all three funds at the reconciliation dates `20251222`, `20260323`, `20260622` (first trading day after each quarterly review's effective third Friday) into `data/fixtures/`.
 
-### `src/capstan/holdings.py` (offline, importable, fully TDD)
+### `src/capengine/holdings.py` (offline, importable, fully TDD)
 
 Parses an iShares holdings CSV into typed records. Known format facts (verified):
 
@@ -158,7 +158,7 @@ Acceptance: parser handles all fixtures; all logic TDD'd with RED/GREEN evidence
 
 ## Task 3: Rule 4.4 single-level capping
 
-`src/capstan/single_level.py`, strictly TDD. Also create `src/capstan/invariants.py` (first version) since the tests need it.
+`src/capengine/single_level.py`, strictly TDD. Also create `src/capengine/invariants.py` (first version) since the tests need it.
 
 Spec (Capping Methodology guide v5.2, Rule 4.4 — fetch the corpus with `python tools/fetch_docs.py` and verify the wording yourself; the prose extracts fine with pypdf):
 
@@ -176,7 +176,7 @@ DECISIONS.md: add the pinning-test references for entries (2) strict `>` and (3)
 
 ## Task 4: Rules 4.3 (two-level) and 4.5 (three-level ladder)
 
-`src/capstan/two_level.py` and `src/capstan/three_level.py`, strictly TDD. Fetch the corpus and read Rule 4.3 and Rule 4.5 in `corpus/capping-methodology-guide.pdf` — the controller's transcription below is a starting point; the fetched guide text governs. Both rules are prose (no formula-image issue).
+`src/capengine/two_level.py` and `src/capengine/three_level.py`, strictly TDD. Fetch the corpus and read Rule 4.3 and Rule 4.5 in `corpus/capping-methodology-guide.pdf` — the controller's transcription below is a starting point; the fetched guide text governs. Both rules are prose (no formula-image issue).
 
 Rule 4.3 (two-level): largest company capped at x%, all others at y% (x > y); excess redistributed across uncapped companies (basis unspecified — pro-rata by weight per DECISIONS entry 4); repeat until stable. API: `cap_two_level(weights, x, y) -> CapResult`.
 
@@ -193,7 +193,7 @@ Tests: hand-computed unit cases including one that exercises the edge case and o
 
 ## Task 5: MSCI 10/40 and the golden fixture
 
-`src/capstan/msci_10_40.py`, strictly TDD — and the golden test comes first, before any implementation. Fetch `corpus/MSCI_10_40_Indexes_Methodology_Aug2021.pdf` (via `tools/fetch_docs.py`) and implement from its algorithm sections and Appendices I–II. MSCI's parameters: Issuer Cap Limit 9%, Combined Cap Limit 36% (sum of issuers >4.5% capped at 36%), Cap Threshold 4.5%.
+`src/capengine/msci_10_40.py`, strictly TDD — and the golden test comes first, before any implementation. Fetch `corpus/MSCI_10_40_Indexes_Methodology_Aug2021.pdf` (via `tools/fetch_docs.py`) and implement from its algorithm sections and Appendices I–II. MSCI's parameters: Issuer Cap Limit 9%, Combined Cap Limit 36% (sum of issuers >4.5% capped at 36%), Cap Threshold 4.5%.
 
 The golden fixture (Appendix worked example, 21 group entities, weights in %):
 
@@ -229,7 +229,7 @@ Also: Hypothesis properties (ICL respected; combined load ≤ 36 + tol; sums to 
 
 ## Task 6: Rule 4.2 regulatory capping
 
-`src/capstan/regulatory.py`, strictly TDD. The hardest task — the six-step algorithm with variant parameter table and count short-circuits.
+`src/capengine/regulatory.py`, strictly TDD. The hardest task — the six-step algorithm with variant parameter table and count short-circuits.
 
 **Source fidelity requirement:** re-run `python tools/fetch_docs.py`, then render the Capping Methodology guide's formula pages 9–11 to PNG at ~170 dpi using PyMuPDF (`pip install pymupdf` into the venv; a throwaway script is fine) and READ THE IMAGES. pypdf's text extraction of these pages mangles the 2-D equations (verified) — never implement a formula from the extracted text. The transcription below is a verified starting point; the rendered images govern.
 
@@ -268,7 +268,7 @@ Tests: unit cases per branch (short-circuit fires; Step-1-suffices; full pipelin
 
 Two parts, strictly TDD for all engine and computation logic.
 
-### `src/capstan/nareit.py`
+### `src/capengine/nareit.py`
 
 Implement Appendix C of `corpus/ftse-nareit-us-real-estate-capped-index-series-ground-rules.pdf` (fetch and read it — the controller transcription is a starting point; the PDF governs):
 
@@ -278,7 +278,7 @@ Implement Appendix C of `corpus/ftse-nareit-us-real-estate-capped-index-series-g
 - Stage 4: remaining companies > 4.5% outside the group handling per the PDF's residual stage.
 - The PDF's footnote "more than two companies require 22.5% capping → top capping weight will be revaluated" is undefined — DECISIONS.md entry with your documented choice.
 
-### `src/capstan/lines.py`
+### `src/capengine/lines.py`
 
 `combine_lines(weights: Mapping[str, float], line_map: Mapping[str, str]) -> dict[str, float]` — sums share-line weights into company weights (guide §3.2.1); trivial but TDD'd.
 
@@ -295,7 +295,7 @@ Unit-test the computation helpers (proxy construction, factor comparison, sig-fi
 
 ## Task 8: README, registry, DECISIONS polish
 
-1. `src/capstan/schemes.py`: finalize the named-scheme registry mapping index families to engines/parameters — at minimum: `FTSE_UCITS` (regulatory, 9/38), `RIC` (20/48), `40_ACT` (22.5/22.5), `NAREIT_CAPPED` (22.5/5/45/4.5), `MSCI_10_40` (9/36/4.5), `SINGLE_10` (Rule 4.4, 10%), plus doc references. TDD: registry lookup tests.
-2. `README.md`: what capstan is; the constraint-is-law/algorithm-is-design framing; how to run; the validation story with the *measured* numbers pulled from `docs/reconciliation.md` and the golden-fixture status; the licensing note (corpus fetched, never vendored); honest limitations (WELL anomaly status, no UCITS-family real-data validation, smoke-test approximation).
+1. `src/capengine/schemes.py`: finalize the named-scheme registry mapping index families to engines/parameters — at minimum: `FTSE_UCITS` (regulatory, 9/38), `RIC` (20/48), `40_ACT` (22.5/22.5), `NAREIT_CAPPED` (22.5/5/45/4.5), `MSCI_10_40` (9/36/4.5), `SINGLE_10` (Rule 4.4, 10%), plus doc references. TDD: registry lookup tests.
+2. `README.md`: what CapEngine is; the constraint-is-law/algorithm-is-design framing; how to run; the validation story with the *measured* numbers pulled from `docs/reconciliation.md` and the golden-fixture status; the licensing note (corpus fetched, never vendored); honest limitations (WELL anomaly status, no UCITS-family real-data validation, smoke-test approximation).
 3. `docs/DECISIONS.md`: every entry has its pinning test named; no *pending* rows remain.
 4. `docs/log.md` final entry. All gates green: ruff, mypy --strict, full pytest.

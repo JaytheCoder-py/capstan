@@ -1,7 +1,7 @@
 """Property tests for rule 4.5 three-level capping.
 
 The worked cases in ``test_three_level.py`` pin specific numbers; these
-assert the postconditions in ``capstan.invariants`` over random normalised
+assert the postconditions in ``capengine.invariants`` over random normalised
 weight vectors.
 
 Two things shape the strategy.  The universe needs at least ten companies
@@ -33,16 +33,16 @@ those draws; ``test_three_level.py`` pins the two ways they arise.
 from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
-from capstan.errors import InfeasibleCapError
-from capstan.invariants import (
+from capengine.errors import InfeasibleCapError
+from capengine.invariants import (
     aggregate_within,
     factors_valid,
     proportions_preserved,
     respects_cap,
     sums_to_one,
 )
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
-from capstan.three_level import (
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine.three_level import (
     AGGREGATE_LIMIT,
     AGGREGATE_THRESHOLD,
     INDIVIDUAL_CAP,

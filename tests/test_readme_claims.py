@@ -31,13 +31,13 @@ from pathlib import Path
 
 import pytest
 
-from capstan.schemes import registry
+from capengine.schemes import registry
 
 REPO = Path(__file__).resolve().parent.parent
 README = REPO / "README.md"
 RECONCILIATION = REPO / "docs" / "reconciliation.md"
 DECISIONS = REPO / "docs" / "DECISIONS.md"
-SOURCE = REPO / "src" / "capstan"
+SOURCE = REPO / "src" / "capengine"
 TESTS = REPO / "tests"
 
 
@@ -367,7 +367,7 @@ def test_the_engine_table_names_every_engine_module(readme: str) -> None:
         if not path.stem.startswith("_")
         and re.search(r"^def cap_", path.read_text(encoding="utf-8"), re.MULTILINE)
     }
-    named = set(re.findall(r"src/capstan/(\w+)\.py", readme))
+    named = set(re.findall(r"src/capengine/(\w+)\.py", readme))
 
     assert modules <= named, modules - named
 

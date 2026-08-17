@@ -1,11 +1,11 @@
 """Smoke test proving the package, toolchain, and test harness all run."""
 
-import capstan
-from capstan.schemes import CapResult, CapScheme
+import capengine
+from capengine.schemes import CapResult, CapScheme
 
 
 def test_scaffold_imports_and_constructs() -> None:
-    assert capstan.__version__ == "0.1.0"
+    assert capengine.__version__ == "0.1.0"
 
     scheme = CapScheme(
         individual_cap=0.10,

@@ -1,4 +1,4 @@
-"""Reconcile `capstan`'s Nareit engine against published iShares holdings.
+"""Reconcile `capengine`'s Nareit engine against published iShares holdings.
 
 Offline: reads the fixtures under ``data/fixtures/`` and writes
 ``docs/reconciliation.md``.  It never fetches — ``tools/fetch_holdings.py
@@ -82,9 +82,9 @@ from reconcile_lib import (
     weekday_sessions_between,
 )
 
-from capstan._text import summarise_names
-from capstan.holdings import Holding, load_holdings
-from capstan.nareit import (
+from capengine._text import summarise_names
+from capengine.holdings import Holding, load_holdings
+from capengine.nareit import (
     GROUP_AGGREGATE_CAP,
     GROUP_ENTRY_THRESHOLD,
     INDIVIDUAL_CAP,
@@ -1238,7 +1238,7 @@ What it cannot catch is a quantity spelled out in words, or a correct
 interpolation of the wrong value; its docstring says so. The tool is offline —
 it reads files and does not fetch.
 
-**What is being reconciled.** `capstan`'s `cap_nareit` implements Appendix C
+**What is being reconciled.** `capengine`'s `cap_nareit` implements Appendix C
 of the FTSE Nareit US Real Estate Capped Index Series ground rules, v3.7. The
 iShares Residential and Multisector Real Estate ETF (REZ) tracks the FTSE
 Nareit All Residential Capped Index, and the iShares Mortgage Real Estate ETF

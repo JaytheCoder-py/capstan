@@ -1,4 +1,4 @@
-"""Pure helpers behind the reconciliation of `capstan` against published funds.
+"""Pure helpers behind the reconciliation of `capengine` against published funds.
 
 Nothing here touches the network, the filesystem or the clock, so all of it is
 covered by offline tests.  ``reconcile.py`` reads the fixtures and renders the
@@ -37,7 +37,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import Final
 
-from capstan.holdings import EQUITY_ASSET_CLASS, Holding, parse_number
+from capengine.holdings import EQUITY_ASSET_CLASS, Holding, parse_number
 
 #: The most significant figures worth reporting for a ratio of two floats.  A
 #: double holds about 15.95 decimal digits, so two distinct doubles can differ
@@ -63,7 +63,7 @@ PLACEHOLDER_TICKERS: Final = frozenset({"", "-", "--", "n/a", "na"})
 class ReconciliationError(Exception):
     """A reconciliation input is not something these helpers can measure.
 
-    Separate from ``capstan.errors.CappingError``: nothing here is a capping
+    Separate from ``capengine.errors.CappingError``: nothing here is a capping
     rule.  These are failures of the *comparison* -- a parent index that does
     not contain the capped index, two weight vectors over different names, a
     ratio that came out non-positive -- and every one of them means the

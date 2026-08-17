@@ -2,7 +2,7 @@
 
 Thin by design: the endpoint pattern, the fund ids, the reconciliation dates
 and the filenames all live in ``fetch_lib``; the parsing lives in
-``capstan.holdings``.  Both are covered by offline tests.  What is left here is
+``capengine.holdings``.  Both are covered by offline tests.  What is left here is
 the HTTP call, the file write, and the progress reporting.
 
 Usage::
@@ -24,9 +24,9 @@ from fetch_lib import (
     holdings_url,
 )
 
-from capstan.holdings import HoldingsError, load_holdings, weights_from_holdings
+from capengine.holdings import HoldingsError, load_holdings, weights_from_holdings
 
-USER_AGENT = "capstan-fetch/0.1 (research holdings downloader)"
+USER_AGENT = "capengine-fetch/0.1 (research holdings downloader)"
 
 DEFAULT_OUT_DIR = Path("data")
 FIXTURES_SUBDIR = "fixtures"

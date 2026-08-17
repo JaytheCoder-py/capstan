@@ -1,7 +1,7 @@
 """Property tests for rule 4.3 two-level capping.
 
 The worked cases in ``test_two_level.py`` pin specific numbers; these
-assert the postconditions in ``capstan.invariants`` over random normalised
+assert the postconditions in ``capengine.invariants`` over random normalised
 weight vectors and random feasible level pairs.
 
 A draw is feasible when one company at ``x`` plus ``n - 1`` companies at
@@ -14,14 +14,14 @@ Infeasible pairs are the subject of their own unit test.
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from capstan.invariants import (
+from capengine.invariants import (
     factors_valid,
     proportions_preserved,
     respects_cap,
     sums_to_one,
 )
-from capstan.schemes import EPS, MAX_ITERATIONS
-from capstan.two_level import cap_two_level
+from capengine.schemes import EPS, MAX_ITERATIONS
+from capengine.two_level import cap_two_level
 
 #: Levels are floored well above zero: a level of 1e-300 tests float
 #: underflow rather than the capping rule.

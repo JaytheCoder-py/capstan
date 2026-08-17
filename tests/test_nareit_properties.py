@@ -40,7 +40,7 @@ import re
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from capstan.invariants import (
+from capengine.invariants import (
     aggregate_within,
     factors_reproduce_weights,
     factors_valid,
@@ -48,14 +48,14 @@ from capstan.invariants import (
     respects_cap,
     sums_to_one,
 )
-from capstan.nareit import (
+from capengine.nareit import (
     GROUP_AGGREGATE_CAP,
     GROUP_ENTRY_THRESHOLD,
     INDIVIDUAL_CAP,
     REVALUATION_TRIGGER,
     cap_nareit,
 )
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
 
 #: Bounded away from zero so a constituent does not sit at 1e-300, where the
 #: lift that carries it measures float underflow rather than the capping rule.

@@ -77,17 +77,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Final
 
-from capstan._engine import (
+from capengine._engine import (
     CapRound,
     cap_and_redistribute,
     rank_by_weight,
     validate_weight_vector,
 )
-from capstan._text import summarise_names
-from capstan.errors import CappingInputError, ConvergenceError, InfeasibleCapError
-from capstan.invariants import aggregate_within, respects_cap
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
-from capstan.two_level import cap_two_level
+from capengine._text import summarise_names
+from capengine.errors import CappingInputError, ConvergenceError, InfeasibleCapError
+from capengine.invariants import aggregate_within, respects_cap
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine.two_level import cap_two_level
 
 #: The threshold every rule 4.2 target is written against: "All companies
 #: that have a weight greater than 4.5% in aggregate ...".  It is also the

@@ -50,10 +50,10 @@ What the test can assert, and does:
 
 import pytest
 
-from capstan.invariants import aggregate_within, respects_cap, sums_to_one
-from capstan.lines import combine_lines
-from capstan.regulatory import COMBINATION_THRESHOLD, RIC, cap_regulatory
-from capstan.schemes import EPS
+from capengine.invariants import aggregate_within, respects_cap, sums_to_one
+from capengine.lines import combine_lines
+from capengine.regulatory import COMBINATION_THRESHOLD, RIC, cap_regulatory
+from capengine.schemes import EPS
 
 #: The five largest companies of the Russell Top 200 Growth index at the US
 #: close on 28 June 2024, as the *share lines* the index holds them in and in

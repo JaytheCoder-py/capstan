@@ -14,7 +14,7 @@ weight.
 **Choice:** rank by weight descending; ties broken by stable input order
 (the order names first appear in the input mapping).
 
-**Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries" §1.
+**Citation:** CapEngine build plan, 2026-08-16, "DECISIONS.md seed entries" §1.
 
 **Pinning tests:**
 `tests/test_three_level.py::test_ranking_ties_are_broken_by_input_order` —
@@ -36,7 +36,7 @@ overview document uses `>=`.
 
 **Choice:** strict `>` (plus the `EPS` guard), per guide v5.2.
 
-**Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
+**Citation:** CapEngine build plan, 2026-08-16, "DECISIONS.md seed entries"
 §2; FTSE Russell Capping Methodology guide v5.2 (June 2026).
 
 **Pinning test:**
@@ -53,7 +53,7 @@ the "repeated until no company weight exceeds y%" language.
 **Choice:** `EPS = 1e-12` breach tolerance and `MAX_ITERATIONS = 100`,
 defined once in `schemes.py` and imported everywhere.
 
-**Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
+**Citation:** CapEngine build plan, 2026-08-16, "DECISIONS.md seed entries"
 §3.
 
 **Pinning tests:** three, one per half of the decision.
@@ -108,7 +108,7 @@ state the redistribution basis.
 **Choice:** pro-rata by weight, documented here as an inference (not
 stated explicitly in the guide).
 
-**Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
+**Citation:** CapEngine build plan, 2026-08-16, "DECISIONS.md seed entries"
 §4; guide v5.2 rule 4.3 ("The excess weight generated from Steps 1 & 2 is
 distributed across uncapped companies of the index"), which names the
 recipients but not the basis.
@@ -147,7 +147,7 @@ redistribution that is not a common multiplier.
 
 **Choice:** 38%, per guide v5.2 (the primary spec document).
 
-**Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
+**Citation:** CapEngine build plan, 2026-08-16, "DECISIONS.md seed entries"
 §5; FTSE Russell Capping Methodology guide v5.2 (June 2026).
 
 **Pinning test:**
@@ -165,7 +165,7 @@ expressed in terms of company-level weights.
 `lines.py` combines share lines into company weights before capping (guide
 §3.2.1).
 
-**Citation:** capstan build plan, 2026-08-16, "DECISIONS.md seed entries"
+**Citation:** CapEngine build plan, 2026-08-16, "DECISIONS.md seed entries"
 §6.
 
 **Pinning tests:**

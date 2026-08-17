@@ -15,10 +15,10 @@ here is stable enough to promise to callers.
 from collections.abc import Container, Mapping
 from dataclasses import dataclass
 
-from capstan._text import summarise_names
-from capstan.errors import CappingInputError, ConvergenceError, InfeasibleCapError
-from capstan.invariants import sums_to_one
-from capstan.schemes import EPS
+from capengine._text import summarise_names
+from capengine.errors import CappingInputError, ConvergenceError, InfeasibleCapError
+from capengine.invariants import sums_to_one
+from capengine.schemes import EPS
 
 
 @dataclass(frozen=True)

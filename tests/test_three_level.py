@@ -23,18 +23,18 @@ because a tail crossing 5% changes which aggregate the rule is testing.
 
 import pytest
 
-from capstan import three_level
-from capstan.errors import (
+from capengine import three_level
+from capengine.errors import (
     CappingInputError,
     ConvergenceError,
     InfeasibleCapError,
 )
-from capstan.invariants import (
+from capengine.invariants import (
     aggregate_within,
     factors_valid,
     respects_cap,
 )
-from capstan.three_level import (
+from capengine.three_level import (
     AGGREGATE_LIMIT,
     AGGREGATE_THRESHOLD,
     INDIVIDUAL_CAP,

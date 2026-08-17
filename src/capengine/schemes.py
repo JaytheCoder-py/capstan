@@ -10,7 +10,7 @@ The registry is the layer between an index name and the arithmetic.  A
 caller who knows their index is capped "FTSE Nareit" should not also have
 to know that Appendix C is 22.5/5/45/4.5 and lives in ``nareit.py``::
 
-    from capstan.schemes import scheme
+    from capengine.schemes import scheme
 
     result = scheme("NAREIT_CAPPED").cap(weights)
 
@@ -32,7 +32,7 @@ from functools import cache
 from types import MappingProxyType
 from typing import Final
 
-from capstan.errors import CappingInputError
+from capengine.errors import CappingInputError
 
 EPS: Final = 1e-12
 MAX_ITERATIONS: Final = 100
@@ -136,12 +136,12 @@ def registry() -> Mapping[str, NamedScheme]:
     without copying.  Use ``scheme(key)`` for a single lookup; this is for
     enumerating what exists.
     """
-    from capstan import msci_10_40, nareit, regulatory, three_level
-    from capstan.msci_10_40 import cap_msci_10_40
-    from capstan.nareit import cap_nareit
-    from capstan.regulatory import RegulatoryVariant, cap_regulatory
-    from capstan.single_level import cap_single_level
-    from capstan.three_level import cap_three_level
+    from capengine import msci_10_40, nareit, regulatory, three_level
+    from capengine.msci_10_40 import cap_msci_10_40
+    from capengine.nareit import cap_nareit
+    from capengine.regulatory import RegulatoryVariant, cap_regulatory
+    from capengine.single_level import cap_single_level
+    from capengine.three_level import cap_three_level
 
     def single(cap: float) -> Callable[[Mapping[str, float]], CapResult]:
         return lambda weights: cap_single_level(weights, cap)
@@ -165,7 +165,7 @@ def registry() -> Mapping[str, NamedScheme]:
         return NamedScheme(
             key=key,
             label=f"FTSE Russell rule 4.2 {variant.label}",
-            engine="capstan.regulatory.cap_regulatory",
+            engine="capengine.regulatory.cap_regulatory",
             reference=f"Capping Methodology guide v5.2 rule 4.2.1, {label} row",
             constraint=CapScheme(
                 individual_cap=variant.individual_cap,
@@ -183,7 +183,7 @@ def registry() -> Mapping[str, NamedScheme]:
         NamedScheme(
             key="SINGLE_10",
             label="FTSE Russell rule 4.4 single-level, 10%",
-            engine="capstan.single_level.cap_single_level",
+            engine="capengine.single_level.cap_single_level",
             reference="Capping Methodology guide v5.2 rule 4.4",
             constraint=CapScheme(
                 individual_cap=0.10,
@@ -196,13 +196,13 @@ def registry() -> Mapping[str, NamedScheme]:
                 "Rule 4.4 is one cap and the rule does not fix its value; "
                 "10% is the level rule 4.5's stage 1 applies and the one "
                 "the guide's own worked wording uses. Call "
-                "capstan.single_level.cap_single_level for any other level."
+                "capengine.single_level.cap_single_level for any other level."
             ),
         ),
         NamedScheme(
             key="FTSE_10_5_40",
             label="FTSE Russell rule 4.5 three-level, 10/5/40",
-            engine="capstan.three_level.cap_three_level",
+            engine="capengine.three_level.cap_three_level",
             reference=(
                 "Capping Methodology guide v5.2 rule 4.5, published as rule "
                 "4.7.4: 'No company is greater than 10%, and all companies "
@@ -235,7 +235,7 @@ def registry() -> Mapping[str, NamedScheme]:
         NamedScheme(
             key="NAREIT_CAPPED",
             label="FTSE Nareit US Real Estate Capped Index Series",
-            engine="capstan.nareit.cap_nareit",
+            engine="capengine.nareit.cap_nareit",
             reference=(
                 "FTSE Nareit US Real Estate Capped Index Series ground rules "
                 "v3.7 (August 2025), Appendix C"
@@ -253,13 +253,13 @@ def registry() -> Mapping[str, NamedScheme]:
                 "Mortgage: rule 5.9 maintains a reserve list only for that "
                 "one, and which stocks were drawn from it at a given review "
                 "is not derivable from a weight vector. A caller with one "
-                "calls capstan.nareit.cap_nareit directly."
+                "calls capengine.nareit.cap_nareit directly."
             ),
         ),
         NamedScheme(
             key="MSCI_10_40",
             label="MSCI 10/40 (9/36/4.5 buffered)",
-            engine="capstan.msci_10_40.cap_msci_10_40",
+            engine="capengine.msci_10_40.cap_msci_10_40",
             reference=(
                 "MSCI 10/40 Indexes Methodology (August 2021), section 3.2 "
                 "and Appendix I"
@@ -275,7 +275,7 @@ def registry() -> Mapping[str, NamedScheme]:
                 "The buffered limits, which is what MSCI applies at 19 or "
                 "more group entities. Section 3.4 cuts the buffer as the "
                 "count falls to 18, 17 and 16; pass icl/ccl/ct to "
-                "capstan.msci_10_40.cap_msci_10_40 for those."
+                "capengine.msci_10_40.cap_msci_10_40 for those."
             ),
         ),
     ]
@@ -293,7 +293,7 @@ def scheme(key: str) -> NamedScheme:
     known = registry()
     if key not in known:
         raise CappingInputError(
-            f"no capping scheme named {key!r}; capstan knows "
+            f"no capping scheme named {key!r}; capengine knows "
             f"{', '.join(sorted(known))}"
         )
     return known[key]

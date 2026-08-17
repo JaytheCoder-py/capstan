@@ -1,4 +1,4 @@
-# capstan
+# CapEngine
 
 An implementation of FTSE Russell's published **index weight-capping methodologies** as a
 pure, property-tested Python engine — matched exactly against MSCI's published worked
@@ -20,7 +20,7 @@ uv run ruff check .
 ```
 
 ```python
-from capstan.schemes import scheme
+from capengine.schemes import scheme
 
 reit = scheme("NAREIT_CAPPED")      # FTSE Nareit US Real Estate Capped, Appendix C
 reit.constraint                     # what the published index must satisfy
@@ -45,24 +45,24 @@ Indexes Methodology* **(August 2021)**:
 
 | Rule | What it does | Module | Validation |
 |---|---|---|---|
-| **4.4** single-level | One cap `y%`, applied iteratively until no company breaches it | [`single_level.py`](src/capstan/single_level.py) | properties |
-| **4.3** two-level | Largest company capped at `x%`, all others at `y%`, excess redistributed to uncapped names, repeated to convergence | [`two_level.py`](src/capstan/two_level.py) | properties |
-| **4.5** three-level | Stage 1 at 10%, then a ladder over rank positions (10/9/8/7/6, tail at 4%), then a re-test stage | [`three_level.py`](src/capstan/three_level.py) | properties |
-| **4.2** regulatory | All **nine** variants of rule 4.2.1 — UCITS 9/38, RIC 20/48, 40 Act 22.5/22.5 and six more — as the guide's six steps, with both company-count branches and the E.3 overflow loop. UCITS 30/18 is rule 4.3 at 30/18, which is what 4.2.1 states it as | [`regulatory.py`](src/capstan/regulatory.py) | properties, smoke test |
-| **Appendix C** FTSE Nareit | Four stages onto "no greater than 22.5% cap in any stock and all stocks above 5% to not exceed 45%", with the 4.5% residual and the reserve list | [`nareit.py`](src/capstan/nareit.py) | properties, **real-data reconciliation** |
-| **MSCI 10/40** | The full search over Appendix I's pivot combinations at the buffered 9/36/4.5, ordered by MSCI's three quality criteria | [`msci_10_40.py`](src/capstan/msci_10_40.py) | properties, **golden fixture** |
+| **4.4** single-level | One cap `y%`, applied iteratively until no company breaches it | [`single_level.py`](src/capengine/single_level.py) | properties |
+| **4.3** two-level | Largest company capped at `x%`, all others at `y%`, excess redistributed to uncapped names, repeated to convergence | [`two_level.py`](src/capengine/two_level.py) | properties |
+| **4.5** three-level | Stage 1 at 10%, then a ladder over rank positions (10/9/8/7/6, tail at 4%), then a re-test stage | [`three_level.py`](src/capengine/three_level.py) | properties |
+| **4.2** regulatory | All **nine** variants of rule 4.2.1 — UCITS 9/38, RIC 20/48, 40 Act 22.5/22.5 and six more — as the guide's six steps, with both company-count branches and the E.3 overflow loop. UCITS 30/18 is rule 4.3 at 30/18, which is what 4.2.1 states it as | [`regulatory.py`](src/capengine/regulatory.py) | properties, smoke test |
+| **Appendix C** FTSE Nareit | Four stages onto "no greater than 22.5% cap in any stock and all stocks above 5% to not exceed 45%", with the 4.5% residual and the reserve list | [`nareit.py`](src/capengine/nareit.py) | properties, **real-data reconciliation** |
+| **MSCI 10/40** | The full search over Appendix I's pivot combinations at the buffered 9/36/4.5, ordered by MSCI's three quality criteria | [`msci_10_40.py`](src/capengine/msci_10_40.py) | properties, **golden fixture** |
 
-[`schemes.py`](src/capstan/schemes.py) carries the registry those engines are reached by:
+[`schemes.py`](src/capengine/schemes.py) carries the registry those engines are reached by:
 thirteen named schemes — the nine rule 4.2 variants, `NAREIT_CAPPED`, `MSCI_10_40`,
 `SINGLE_10` and `FTSE_10_5_40` — each with the document its parameters come from, the
 constraint the published index must satisfy, and a bound call that takes a weight vector
 and nothing else.
 
-Supporting pieces: [`lines.py`](src/capstan/lines.py) combines share lines into companies
+Supporting pieces: [`lines.py`](src/capengine/lines.py) combines share lines into companies
 before any rule runs, because every published rule is written about companies (guide
-§3.2.1); [`holdings.py`](src/capstan/holdings.py) parses published iShares holdings CSV
+§3.2.1); [`holdings.py`](src/capengine/holdings.py) parses published iShares holdings CSV
 exports (variable preamble depth, per-fund header width, trailing disclaimer);
-[`invariants.py`](src/capstan/invariants.py) holds the postconditions every engine's output
+[`invariants.py`](src/capengine/invariants.py) holds the postconditions every engine's output
 must satisfy, as pure functions returning violation messages so the same checks serve unit
 tests, Hypothesis properties, and the engines' own outcome reporting — rule 4.2 and Appendix
 C both end their trace with `target met` or `target NOT met`, decided by these functions;
@@ -182,7 +182,7 @@ assert it under that gate (DECISIONS.md §26 and §31). Rule 4.5 is not idempote
   `tools/`; no test opens a socket.
 - **One source of numeric truth.** `EPS = 1e-12`, `MAX_ITERATIONS = 100`, strict `>` for
   breach comparisons, float64 — defined once in
-  [`schemes.py`](src/capstan/schemes.py) and imported everywhere.
+  [`schemes.py`](src/capengine/schemes.py) and imported everywhere.
 - **Deterministic tie-breaks.** Weight descending, then stable input order — because
   "the largest company" and "the n-th largest" are load-bearing phrases in rules 4.3 and
   4.5, and ties decide which name gets pinned.

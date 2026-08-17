@@ -1,7 +1,7 @@
 """Property tests for rule 4.4 single-level capping.
 
 The worked cases in ``test_single_level.py`` pin specific numbers; these
-assert the postconditions in ``capstan.invariants`` over random normalised
+assert the postconditions in ``capengine.invariants`` over random normalised
 weight vectors, so a rounding or redistribution bug that misses the hand
 cases still has to survive a few thousand generated ones.
 
@@ -13,14 +13,14 @@ feasible — infeasible caps are the subject of their own unit test.
 from hypothesis import given, settings
 from hypothesis import strategies as st
 
-from capstan.invariants import (
+from capengine.invariants import (
     factors_valid,
     proportions_preserved,
     respects_cap,
     sums_to_one,
 )
-from capstan.schemes import EPS, MAX_ITERATIONS
-from capstan.single_level import cap_single_level
+from capengine.schemes import EPS, MAX_ITERATIONS
+from capengine.single_level import cap_single_level
 
 # Masses are bounded away from zero so the vectors stay non-degenerate: a
 # constituent at 1e-300 contributes nothing to a pro-rata redistribution and

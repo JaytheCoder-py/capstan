@@ -9,8 +9,8 @@ through the vector, and the ordering of the result.
 
 import pytest
 
-from capstan.errors import CappingInputError
-from capstan.lines import combine_lines
+from capengine.errors import CappingInputError
+from capengine.lines import combine_lines
 
 
 def test_lines_of_the_same_company_are_summed() -> None:

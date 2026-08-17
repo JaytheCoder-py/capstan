@@ -12,15 +12,15 @@ FTSE Russell Capping Methodology guide v5.2 (June 2026), rule 4.4.1:
 
 from collections.abc import Mapping
 
-from capstan._engine import (
+from capengine._engine import (
     cap_and_redistribute,
     capping_factors,
     validate_cap,
     validate_weight_vector,
 )
-from capstan._text import summarise_names
-from capstan.errors import InfeasibleCapError
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine._text import summarise_names
+from capengine.errors import InfeasibleCapError
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
 
 
 def cap_single_level(weights: Mapping[str, float], cap: float) -> CapResult:

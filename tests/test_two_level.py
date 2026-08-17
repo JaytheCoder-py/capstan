@@ -21,14 +21,14 @@ trace tests further down.
 
 import pytest
 
-from capstan import two_level
-from capstan.errors import (
+from capengine import two_level
+from capengine.errors import (
     CappingInputError,
     ConvergenceError,
     InfeasibleCapError,
 )
-from capstan.single_level import cap_single_level
-from capstan.two_level import cap_two_level
+from capengine.single_level import cap_single_level
+from capengine.two_level import cap_two_level
 
 # The UCITS 30/18 pair from guide rule 4.2.1, used for every worked case:
 #   "If the largest company in the index has a weight greater than 30%, it

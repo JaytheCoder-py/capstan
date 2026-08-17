@@ -49,7 +49,7 @@ from reconcile_lib import (
     weekday_sessions_between,
 )
 
-from capstan.holdings import Holding
+from capengine.holdings import Holding
 
 
 def holding(ticker: str, market_value: float, price: float = 10.0) -> Holding:

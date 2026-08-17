@@ -29,16 +29,16 @@ happened to lift.
 
 from collections.abc import Mapping
 
-from capstan._engine import (
+from capengine._engine import (
     cap_and_redistribute,
     capping_factors,
     rank_by_weight,
     validate_cap,
     validate_weight_vector,
 )
-from capstan._text import summarise_names
-from capstan.errors import CappingInputError, InfeasibleCapError
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine._text import summarise_names
+from capengine.errors import CappingInputError, InfeasibleCapError
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
 
 
 def cap_two_level(weights: Mapping[str, float], x: float, y: float) -> CapResult:

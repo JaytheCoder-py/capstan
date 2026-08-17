@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from capstan.holdings import (
+from capengine.holdings import (
     EmptyHoldingsError,
     Holding,
     load_holdings,

@@ -31,7 +31,7 @@ from fetch_lib import (
 from pypdf import PdfReader
 
 #: LSEG's CDN rejects the stdlib default agent, so identify the tool plainly.
-USER_AGENT = "capstan-fetch/0.1 (research corpus downloader)"
+USER_AGENT = "capengine-fetch/0.1 (research corpus downloader)"
 
 DEFAULT_OUT_DIR = Path("corpus")
 DEFAULT_TIMEOUT_SECONDS = 120

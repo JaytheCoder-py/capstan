@@ -17,7 +17,7 @@ one comparing a single division.
 import math
 from collections.abc import Iterable, Mapping
 
-from capstan._text import summarise_names
+from capengine._text import summarise_names
 
 
 def sums_to_one(weights: Mapping[str, float], tol: float) -> list[str]:

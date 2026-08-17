@@ -70,7 +70,7 @@ from collections.abc import Mapping
 from collections.abc import Set as AbstractSet
 from typing import Final
 
-from capstan._engine import (
+from capengine._engine import (
     CapRound,
     cap_and_redistribute,
     capping_factors,
@@ -78,10 +78,10 @@ from capstan._engine import (
     rank_by_weight,
     validate_weight_vector,
 )
-from capstan._text import summarise_names
-from capstan.errors import CappingInputError, InfeasibleCapError
-from capstan.invariants import aggregate_within, respects_cap
-from capstan.schemes import EPS, MAX_ITERATIONS, CapResult
+from capengine._text import summarise_names
+from capengine.errors import CappingInputError, InfeasibleCapError
+from capengine.invariants import aggregate_within, respects_cap
+from capengine.schemes import EPS, MAX_ITERATIONS, CapResult
 
 #: Stage one: "the weight of these stocks will be capped at 3%".  Rule 5.9.2
 #: states the same pair for the reserve list itself -- "Each constituent will

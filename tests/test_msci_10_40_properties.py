@@ -33,15 +33,15 @@ from itertools import pairwise
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from capstan.invariants import (
+from capengine.invariants import (
     aggregate_within,
     factors_positive,
     factors_reproduce_weights,
     respects_cap,
     sums_to_one,
 )
-from capstan.msci_10_40 import CCL, CT, ICL, cap_msci_10_40
-from capstan.schemes import EPS
+from capengine.msci_10_40 import CCL, CT, ICL, cap_msci_10_40
+from capengine.schemes import EPS
 
 #: Bounded away from zero so a constituent does not sit at 1e-300, where
 #: the low caps factor that lifts it is measuring float underflow rather

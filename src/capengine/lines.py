@@ -22,8 +22,8 @@ universe to pass an empty mapping.
 
 from collections.abc import Mapping
 
-from capstan._text import summarise_names
-from capstan.errors import CappingInputError
+from capengine._text import summarise_names
+from capengine.errors import CappingInputError
 
 
 def combine_lines(

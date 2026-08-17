@@ -1,6 +1,6 @@
 """Tests for the capping postcondition checks.
 
-Every function in ``capstan.invariants`` returns a list of violation
+Every function in ``capengine.invariants`` returns a list of violation
 messages, so each is tested twice: once on input that satisfies the
 postcondition (expects no violations) and once on input that breaks it
 (expects a violation naming the offender).  A checker that never fires
@@ -9,7 +9,7 @@ would pass the first test and fail the second.
 
 import math
 
-from capstan.invariants import (
+from capengine.invariants import (
     aggregate_within,
     factors_positive,
     factors_reproduce_weights,

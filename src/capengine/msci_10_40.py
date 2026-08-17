@@ -20,7 +20,7 @@ Appendix I names:
     Area weight: Sum of all the group entity weights above the CT
 
 This is not a cap-and-redistribute rule, and it is the reason nothing in
-``capstan._engine`` is reused here.  The FTSE rules pin a company at a
+``capengine._engine`` is reused here.  The FTSE rules pin a company at a
 level and lift the rest; MSCI *forces* a chosen set of entities onto ICL
 and CT — upward as readily as downward, which is why entity 2 of the
 worked example rises from 8.7% to 9.0% — and then solves for the rest.
@@ -75,10 +75,10 @@ from dataclasses import dataclass
 from itertools import pairwise
 from typing import Final
 
-from capstan._engine import rank_by_weight, validate_cap, validate_weight_vector
-from capstan._text import summarise_names
-from capstan.errors import CappingInputError, InfeasibleCapError
-from capstan.schemes import EPS, CapResult
+from capengine._engine import rank_by_weight, validate_cap, validate_weight_vector
+from capengine._text import summarise_names
+from capengine.errors import CappingInputError, InfeasibleCapError
+from capengine.schemes import EPS, CapResult
 
 #: Appendix I: "ICL: Individual cap limit (9%)".  Section 3.2.1 derives it
 #: as the UCITS 10% less a buffer of "10% of the value of each constraint".

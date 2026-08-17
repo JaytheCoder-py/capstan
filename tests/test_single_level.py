@@ -8,13 +8,13 @@ capping-factor, and trace tests further down.
 
 import pytest
 
-from capstan import single_level
-from capstan.errors import (
+from capengine import single_level
+from capengine.errors import (
     CappingInputError,
     ConvergenceError,
     InfeasibleCapError,
 )
-from capstan.single_level import cap_single_level
+from capengine.single_level import cap_single_level
 
 # Case A — one breacher, one round, three names.
 #   input   A 0.50  B 0.30  C 0.20      cap 0.40

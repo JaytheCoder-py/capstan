@@ -10,7 +10,7 @@ What it cannot catch is a quantity spelled out in words, or a correct
 interpolation of the wrong value; its docstring says so. The tool is offline —
 it reads files and does not fetch.
 
-**What is being reconciled.** `capstan`'s `cap_nareit` implements Appendix C
+**What is being reconciled.** `capengine`'s `cap_nareit` implements Appendix C
 of the FTSE Nareit US Real Estate Capped Index Series ground rules, v3.7. The
 iShares Residential and Multisector Real Estate ETF (REZ) tracks the FTSE
 Nareit All Residential Capped Index, and the iShares Mortgage Real Estate ETF

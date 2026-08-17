@@ -14,10 +14,10 @@ error in the fifth.
 
 import pytest
 
-from capstan.errors import CappingInputError, InfeasibleCapError
-from capstan.invariants import factors_positive, factors_reproduce_weights
-from capstan.msci_10_40 import CCL, CT, ICL, Pivots, cap_at_pivots, cap_msci_10_40
-from capstan.schemes import EPS
+from capengine.errors import CappingInputError, InfeasibleCapError
+from capengine.invariants import factors_positive, factors_reproduce_weights
+from capengine.msci_10_40 import CCL, CT, ICL, Pivots, cap_at_pivots, cap_msci_10_40
+from capengine.schemes import EPS
 
 #: MSCI 10/40 Indexes Methodology (August 2021), Appendix II "Rebalancing
 #: Algorithm: Calculations description for each iteration", Figures 2 to 5.

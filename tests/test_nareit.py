@@ -14,15 +14,15 @@ footnote * a statement about the rule and not about float behaviour.
 
 import pytest
 
-from capstan.errors import CappingInputError, InfeasibleCapError
-from capstan.invariants import (
+from capengine.errors import CappingInputError, InfeasibleCapError
+from capengine.invariants import (
     aggregate_within,
     factors_reproduce_weights,
     factors_valid,
     respects_cap,
     sums_to_one,
 )
-from capstan.nareit import (
+from capengine.nareit import (
     GROUP_AGGREGATE_CAP,
     GROUP_ENTRY_THRESHOLD,
     INDIVIDUAL_CAP,
@@ -32,7 +32,7 @@ from capstan.nareit import (
     REVALUATION_TRIGGER,
     cap_nareit,
 )
-from capstan.schemes import EPS
+from capengine.schemes import EPS
 
 
 def flat(count: int, mass: float, prefix: str = "S") -> dict[str, float]:
