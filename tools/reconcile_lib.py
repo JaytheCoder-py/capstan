@@ -1,0 +1,525 @@
+"""Pure helpers behind the reconciliation of `capstan` against published funds.
+
+Nothing here touches the network, the filesystem or the clock, so all of it is
+covered by offline tests.  ``reconcile.py`` reads the fixtures and renders the
+document; every number that ends up in ``docs/reconciliation.md`` is computed
+by something in this module.
+
+The construction the whole reconciliation rests on, stated once.  A capped
+index publishes ``w_i = c_i m_i / sum_j c_j m_j``, where ``m`` is the uncapped
+float market cap and ``c`` the capping factor.  An uncapped parent index over
+a superset of the same companies publishes ``p_i = m_i / sum_k m_k``.
+Restricting the parent to the capped index's names and renormalising leaves
+each ``m_i`` over a different constant, so the ratio of the two published
+vectors is
+
+    R_i = w_i / p_i = c_i x (sum_J m / sum_J c m)
+
+for the capped index's name set J -- the capping factor times one constant
+shared by every name.  Every company the capping left alone carries ``c = 1``
+(DECISIONS.md section 30), so those companies all share the same ``R``, and
+that common value is the constant.  Dividing it out recovers ``c`` itself.
+
+Two facts make this sharper than it sounds, and both are checked rather than
+assumed.  The two funds publish on the same date and at the same price per
+company, so ``R_i`` reduces to a ratio of *share counts* and contains no price
+at all: price drift between the capping snapshot and the holdings date cannot
+move it.  And the choice of what to renormalise over multiplies every ``R_i``
+by one constant, so it cannot move one company relative to another.  What
+survives both is a per-company measurement, which is what the reconciliation
+reports.
+"""
+
+import math
+import statistics
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import date, timedelta
+from typing import Final
+
+from capstan.holdings import EQUITY_ASSET_CLASS, Holding
+
+#: The most significant figures worth reporting for a ratio of two floats.  A
+#: double holds about 15.95 decimal digits, so two distinct doubles can differ
+#: by less than 1e-15 relative and the logarithm would claim more precision
+#: than the type carries.
+RATIO_CEILING_FIGURES: Final = 15
+
+#: ``date.weekday()`` for Friday, which Appendix C's review calendar is built
+#: on: "the first Friday in March, June, September and December" for the
+#: prices, "the third Friday" for the effective date.
+FRIDAY: Final = 4
+
+#: Weekdays, for the session count.  Monday is 0.
+WEEKEND: Final = frozenset({5, 6})
+
+
+class ReconciliationError(Exception):
+    """A reconciliation input is not something these helpers can measure.
+
+    Separate from ``capstan.errors.CappingError``: nothing here is a capping
+    rule.  These are failures of the *comparison* -- a parent index that does
+    not contain the capped index, two weight vectors over different names, a
+    ratio that came out non-positive -- and every one of them means the
+    construction above has broken rather than that a number came out badly.
+    """
+
+
+def market_value_weights(records: Iterable[Holding]) -> dict[str, float]:
+    """Return ticker to weight over the equity rows, from ``Market Value``.
+
+    The reconciliation's weight basis, and deliberately not
+    ``holdings.weights_from_holdings``.  That function reads the published
+    ``Weight (%)`` column, which is rounded to two decimal places: a 3%
+    holding carries three significant figures and a 0.10% holding carries
+    two.  The measurement this feeds is aimed at four.  ``Market Value`` is
+    published to the cent on positions in the tens of millions, so it carries
+    nine or ten, and it is the only column in the file with room for the
+    question being asked.
+
+    Repeated tickers are summed, because a fund can hold two lines of one
+    issue and the capping rules are written about companies (guide rule
+    3.2.1).
+
+    Raises:
+        ReconciliationError: no equity rows carry a market value, or they do
+            not total a positive number.
+    """
+    weights: dict[str, float] = {}
+    for record in records:
+        if record.asset_class != EQUITY_ASSET_CLASS or record.market_value is None:
+            continue
+        weights[record.ticker] = weights.get(record.ticker, 0.0) + record.market_value
+
+    if not weights:
+        raise ReconciliationError(
+            "no equity rows with a market value to build weights from"
+        )
+    total = sum(weights.values())
+    if not total > 0.0:
+        raise ReconciliationError(
+            f"equity market values total {total!r}, expected a positive number"
+        )
+    return {ticker: value / total for ticker, value in weights.items()}
+
+
+def proxy_weights(
+    parent: Mapping[str, float], names: Sequence[str]
+) -> dict[str, float]:
+    """Restrict ``parent`` to ``names`` and renormalise onto 1.
+
+    The uncapped vector the capped index is measured against.  Restriction
+    changes the denominator and nothing else, so every ratio between two of
+    the parent's names survives it -- which is what makes the result a
+    statement about the companies rather than about the parent's universe.
+
+    Raises:
+        ReconciliationError: ``names`` is empty, ``parent`` does not hold one
+            of them, or the restricted block has no positive mass.  The
+            containment check is the important one: if the capped index holds
+            a company the parent does not, the parent is not a superset and
+            the restricted vector is not that company's uncapped weight.
+            Dropping the name would leave a proxy that looks right.
+    """
+    if not names:
+        raise ReconciliationError("no names to restrict the parent index to")
+    absent = [name for name in names if name not in parent]
+    if absent:
+        raise ReconciliationError(
+            "the parent index does not hold "
+            f"{', '.join(sorted(absent))}, so it is not a superset of the "
+            "capped index and cannot serve as its uncapped proxy"
+        )
+
+    block = {name: parent[name] for name in names}
+    total = sum(block.values())
+    if not total > 0.0:
+        raise ReconciliationError(
+            f"the restricted parent block totals {total!r}, which cannot be "
+            "renormalised"
+        )
+    return {name: weight / total for name, weight in block.items()}
+
+
+def implied_ratios(
+    published: Mapping[str, float], proxy: Mapping[str, float]
+) -> dict[str, float]:
+    """Return ``published_i / proxy_i`` per company.
+
+    Each ratio is the company's capping factor times one constant shared by
+    every name; ``anchor_ratio`` estimates the constant.
+
+    Raises:
+        ReconciliationError: the two vectors are not over the same names, or a
+            proxy weight is not positive.
+    """
+    missing = set(published) ^ set(proxy)
+    if missing:
+        raise ReconciliationError(
+            "the published and proxy vectors cover different companies: "
+            f"{', '.join(sorted(missing))}"
+        )
+    offenders = [name for name, weight in proxy.items() if not weight > 0.0]
+    if offenders:
+        raise ReconciliationError(
+            f"proxy weight for {', '.join(sorted(offenders))} is not positive, "
+            "so there is no ratio to take"
+        )
+    return {name: published[name] / proxy[name] for name in published}
+
+
+def anchor_ratio(ratios: Mapping[str, float], uncapped: Sequence[str]) -> float:
+    """Estimate the shared constant from the companies the capping left alone.
+
+    Every uncapped company carries ``c = 1``, so in exact arithmetic they all
+    share one ratio and any of them fixes the constant.  The published files
+    are not exact -- a fund replicates its index to whole shares and to
+    whatever tracking discretion it takes on a 0.03% position -- so the
+    estimate is a *median* over the uncapped names rather than a mean.
+
+    The model says the free ratios are a single number; what the files add is
+    per-name noise whose size scales with how small the position is.  A median
+    is a location estimator for a spike with a tail.  A mean, weighted or not,
+    is pulled by the tail by construction.  ``mass_weighted_anchor`` computes
+    the other estimator, and the reconciliation quotes both so the sensitivity
+    is on the page rather than in this docstring.
+
+    Raises:
+        ReconciliationError: no uncapped names were given, or one of them is
+            missing from ``ratios``.
+    """
+    if not uncapped:
+        raise ReconciliationError(
+            "no uncapped companies to anchor the capping factors on"
+        )
+    absent = [name for name in uncapped if name not in ratios]
+    if absent:
+        raise ReconciliationError(
+            f"no implied ratio for uncapped name(s) {', '.join(sorted(absent))}"
+        )
+    return statistics.median(ratios[name] for name in uncapped)
+
+
+def mass_weighted_anchor(
+    published: Mapping[str, float],
+    proxy: Mapping[str, float],
+    uncapped: Sequence[str],
+) -> float:
+    """The uncapped block's own lift: ``sum published / sum proxy`` over it.
+
+    The estimator that is exact when the model holds with no noise, since
+    ``published = K x proxy`` name by name implies it for the sums.  Reported
+    beside ``anchor_ratio`` because it is the one that moves when a small
+    position misbehaves: the gap between the two is the reconciliation's own
+    estimate of how much the anchor choice is worth.
+
+    Raises:
+        ReconciliationError: no uncapped names, or their proxy block has no
+            positive mass.
+    """
+    if not uncapped:
+        raise ReconciliationError(
+            "no uncapped companies to anchor the capping factors on"
+        )
+    proxy_mass = sum(proxy[name] for name in uncapped)
+    if not proxy_mass > 0.0:
+        raise ReconciliationError(
+            f"the uncapped companies' proxy mass is {proxy_mass!r}, which "
+            "cannot anchor a ratio"
+        )
+    return sum(published[name] for name in uncapped) / proxy_mass
+
+
+def significant_figures_agreed(
+    first: float, second: float, ceiling: int = RATIO_CEILING_FIGURES
+) -> int:
+    """How many leading significant figures ``first`` and ``second`` share.
+
+    ``floor(-log10(|a-b| / max(|a|,|b|)))``, floored at zero and capped at
+    ``ceiling``.  Conservative at the boundary on purpose: two numbers
+    differing by 1.0999e-4 are reported as agreeing to three figures rather
+    than four, because a measurement that rounds its own precision up is not
+    a measurement.
+
+    The relative difference is taken against the larger of the two, so the
+    answer does not depend on which side is called the reference.  Both sides
+    here are computed from published files and neither is privileged.
+
+    Raises:
+        ReconciliationError: either value is not positive.  Everything
+            compared here is a weight ratio; a zero or negative one means the
+            construction broke upstream, and reporting "0 figures" would file
+            that as a bad measurement rather than a broken one.
+    """
+    if not first > 0.0 or not second > 0.0:
+        raise ReconciliationError(
+            f"significant-figure agreement compares weight ratios, which are "
+            f"positive; got {first!r} and {second!r}"
+        )
+    if first == second:
+        return ceiling
+    relative = abs(first - second) / max(first, second)
+    return max(0, min(ceiling, math.floor(-math.log10(relative))))
+
+
+def relative_return_for_weight(level: float, observed: float) -> float:
+    """The relative price move that takes index weight ``level`` to ``observed``.
+
+    A company at weight ``w`` whose price outruns the rest of the index by a
+    factor ``g`` finishes the window at ``w g / (w g + 1 - w)``, because the
+    index renormalises.  Inverting:
+
+        g = observed (1 - level) / (level (1 - observed))
+
+    This is how the reconciliation quantifies a constraint breach.  A cap of
+    22.5% observed at 22.92% needs the company to have outrun the rest of the
+    index by 2.42%, not by the 1.87% the raw ratio of the two weights
+    suggests; the gap is the renormalisation, and it is the reason this is a
+    helper rather than a division.
+
+    Raises:
+        ReconciliationError: either weight is outside ``(0, 1)``.  A company
+            holding none of the index or all of it has no rest-of-index to
+            outrun.
+    """
+    for label, weight in (("level", level), ("observed", observed)):
+        if not 0.0 < weight < 1.0:
+            raise ReconciliationError(
+                f"{label} weight {weight!r} must be strictly between 0 and 1 "
+                "for a relative return to be defined"
+            )
+    return observed * (1.0 - level) / (level * (1.0 - observed))
+
+
+def first_friday(year: int, month: int) -> date:
+    """The capping snapshot date for a review month.
+
+    Appendix C: "Prices from the close of business on the first Friday in
+    March, June, September and December will be used."
+    """
+    opening = date(year, month, 1)
+    return opening + timedelta(days=(FRIDAY - opening.weekday()) % 7)
+
+
+def third_friday(year: int, month: int) -> date:
+    """The date the capping factors take effect.
+
+    Appendix C: "The capping factors will be effective after the COB on the
+    third Friday in March, June, September and December."
+    """
+    return first_friday(year, month) + timedelta(days=14)
+
+
+def weekday_sessions_between(start: date, end: date) -> int:
+    """Weekdays after ``start``, up to and including ``end``.
+
+    The window over which prices could move between the capping snapshot and
+    a published holdings file.  Exchange holidays are *not* netted out -- this
+    module has no calendar and does not pretend to -- so the count is an upper
+    bound on the sessions in the window.  That is the conservative direction:
+    it makes any per-session drift quoted against it a lower bound.
+
+    Raises:
+        ReconciliationError: ``end`` falls before ``start``.
+    """
+    if end < start:
+        raise ReconciliationError(
+            f"the window ends {end.isoformat()}, before it starts "
+            f"{start.isoformat()}"
+        )
+    sessions = 0
+    day = start
+    while day < end:
+        day += timedelta(days=1)
+        if day.weekday() not in WEEKEND:
+            sessions += 1
+    return sessions
+
+
+def duplicate_tickers(records: Iterable[Holding]) -> dict[str, int]:
+    """Tickers appearing on more than one equity row, with their line counts.
+
+    Guide rule 3.2.1 combines "all lines of the same company" before capping,
+    so a company on two lines is one constituent to the rules and two rows in
+    the file.  This is how the reconciliation rules the share-line hypothesis
+    in or out per file, instead of asserting it.
+    """
+    counts: dict[str, int] = {}
+    for record in records:
+        if record.asset_class != EQUITY_ASSET_CLASS:
+            continue
+        counts[record.ticker] = counts.get(record.ticker, 0) + 1
+    return {ticker: count for ticker, count in counts.items() if count > 1}
+
+
+def price_disagreements(
+    left: Iterable[Holding], right: Iterable[Holding]
+) -> list[str]:
+    """Companies the two files price differently, in ticker order.
+
+    Where the list is empty, the implied ratio contains no price at all: each
+    side of it is ``quantity x price`` over that fund's own total, so an
+    identical price cancels company by company and the ratio reduces to a
+    ratio of share counts.  Price drift between the capping snapshot and the
+    holdings date therefore cannot move it, which excludes drift as an
+    explanation for anything the ratio shows.
+
+    Only the overlap is compared; a company one file does not hold is a
+    containment question, which ``proxy_weights`` raises on.
+    """
+    prices = {
+        record.ticker: record.raw.get("Price", "")
+        for record in right
+        if record.asset_class == EQUITY_ASSET_CLASS
+    }
+    return sorted(
+        record.ticker
+        for record in left
+        if record.asset_class == EQUITY_ASSET_CLASS
+        and record.ticker in prices
+        and record.raw.get("Price", "") != prices[record.ticker]
+    )
+
+
+def proportionality_residual(
+    first: Mapping[str, float], second: Mapping[str, float]
+) -> float:
+    """The largest relative departure of ``second/first`` from a common multiple.
+
+    Zero exactly when the two vectors are proportional, whatever the constant.
+    This is how the reconciliation tests the renormalisation-basis hypothesis:
+    changing what the proxy is renormalised over multiplies every implied
+    ratio by one number, so it cannot move one company relative to another,
+    and a residual of zero says so as a measurement rather than an argument.
+
+    Raises:
+        ReconciliationError: the vectors are over different names, or a value
+            is not positive.
+    """
+    missing = set(first) ^ set(second)
+    if missing:
+        raise ReconciliationError(
+            "proportionality compares vectors over the same names; these "
+            f"differ on {', '.join(sorted(missing))}"
+        )
+    offenders = [
+        name
+        for name in first
+        if not first[name] > 0.0 or not second[name] > 0.0
+    ]
+    if offenders:
+        raise ReconciliationError(
+            f"proportionality needs positive values; {', '.join(sorted(offenders))} "
+            "is not"
+        )
+
+    quotients = {name: second[name] / first[name] for name in first}
+    centre = statistics.median(quotients.values())
+    return max(abs(quotient - centre) / centre for quotient in quotients.values())
+
+
+@dataclass(frozen=True)
+class Breach:
+    """One constraint the published holdings file does not satisfy.
+
+    ``relative_return`` is the part that makes the breach interpretable: the
+    published file is the capping's output plus a fortnight of price movement,
+    so a breach measures drift rather than a broken rule, and the honest way
+    to report it is as the outperformance that would produce it.
+    """
+
+    name: str
+    weight: float
+    limit: float
+    excess: float
+    relative_return: float
+
+
+@dataclass(frozen=True)
+class FactorRow:
+    """One company's line in the factor-recovery table.
+
+    ``implied`` is what the two published funds say the capping factor was;
+    ``engine`` is what ``cap_nareit`` produced from the proxy vector.
+    ``figures`` counts the leading digits they share, so a row where the two
+    disagree reads as a disagreement rather than as a precision claim.
+    """
+
+    name: str
+    proxy: float
+    published: float
+    ratio: float
+    implied: float
+    engine: float
+    figures: int
+
+
+def individual_breaches(
+    weights: Mapping[str, float], cap: float
+) -> list[Breach]:
+    """Companies over ``cap``, heaviest first, with the drift that explains it.
+
+    A weight sitting exactly on the cap is compliant (DECISIONS.md section 2),
+    which matters here: the capped names land on the cap exactly at the
+    snapshot, so a strict comparison is what distinguishes drift from nothing
+    having happened.
+    """
+    return [
+        Breach(
+            name=name,
+            weight=weights[name],
+            limit=cap,
+            excess=weights[name] - cap,
+            relative_return=relative_return_for_weight(cap, weights[name]),
+        )
+        for name in sorted(weights, key=lambda name: -weights[name])
+        if weights[name] > cap
+    ]
+
+
+def aggregate_breach(
+    weights: Mapping[str, float], threshold: float, limit: float
+) -> Breach | None:
+    """The companies over ``threshold`` when they outweigh ``limit``, else None.
+
+    Appendix C's second constraint: "all stocks above 5% to not exceed 45%".
+    The block breaches as a block, so the block carries the relative return --
+    how far the companies over the threshold had to outrun the ones under it.
+    """
+    block = [name for name, weight in weights.items() if weight > threshold]
+    total = sum(weights[name] for name in block)
+    if total <= limit:
+        return None
+    return Breach(
+        name=", ".join(sorted(block, key=lambda name: -weights[name])),
+        weight=total,
+        limit=limit,
+        excess=total - limit,
+        relative_return=relative_return_for_weight(limit, total),
+    )
+
+
+def factor_rows(
+    published: Mapping[str, float],
+    proxy: Mapping[str, float],
+    factors: Mapping[str, float],
+    anchor: float,
+) -> list[FactorRow]:
+    """One row per company, heaviest proxy weight first.
+
+    That order is the order the appendix ranks in, so the table reads down
+    from the companies the capping acts on into the tail it leaves alone.
+    """
+    ratios = implied_ratios(published, proxy)
+    return [
+        FactorRow(
+            name=name,
+            proxy=proxy[name],
+            published=published[name],
+            ratio=ratios[name],
+            implied=ratios[name] / anchor,
+            engine=factors[name],
+            figures=significant_figures_agreed(ratios[name] / anchor, factors[name]),
+        )
+        for name in sorted(proxy, key=lambda name: -proxy[name])
+    ]

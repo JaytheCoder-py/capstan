@@ -1,0 +1,495 @@
+"""Tests for the reconciliation's computation helpers.
+
+Offline by construction: every input here is a literal, and the helpers
+themselves never read a file or a clock.  The run against the real holdings
+lives in ``tools/reconcile.py`` and its output is committed as
+``docs/reconciliation.md``.
+
+The fixtures are synthetic and small enough to check by hand, because these
+helpers are what the reconciliation's headline numbers are made of.  A helper
+that quietly reports one significant figure too many would flatter the result
+in exactly the place the measurement is supposed to be honest.
+"""
+
+import math
+from datetime import date
+
+import pytest
+from reconcile_lib import (
+    RATIO_CEILING_FIGURES,
+    ReconciliationError,
+    aggregate_breach,
+    anchor_ratio,
+    duplicate_tickers,
+    factor_rows,
+    first_friday,
+    implied_ratios,
+    individual_breaches,
+    market_value_weights,
+    mass_weighted_anchor,
+    price_disagreements,
+    proportionality_residual,
+    proxy_weights,
+    relative_return_for_weight,
+    significant_figures_agreed,
+    third_friday,
+    weekday_sessions_between,
+)
+
+from capstan.holdings import Holding
+
+
+def holding(ticker: str, market_value: float, price: float = 10.0) -> Holding:
+    """One equity row with just the columns the reconciliation reads."""
+    return Holding(
+        ticker=ticker,
+        name=f"{ticker} INC",
+        sector="Real Estate",
+        asset_class="Equity",
+        weight_pct=0.0,
+        market_value=market_value,
+        quantity=market_value / price,
+        raw={"Price": f"{price:.2f}"},
+    )
+
+
+def tail(mass: float, count: int) -> dict[str, float]:
+    """``count`` equal names holding ``mass``, each well under any threshold."""
+    return {f"T{index:02d}": mass / count for index in range(count)}
+
+
+def cash(ticker: str, market_value: float) -> Holding:
+    """A non-equity row, which every weight basis has to drop."""
+    return Holding(
+        ticker=ticker,
+        name="CASH",
+        sector="Cash",
+        asset_class="Cash",
+        weight_pct=0.0,
+        market_value=market_value,
+        quantity=None,
+        raw={},
+    )
+
+
+# --- weight basis -----------------------------------------------------------
+
+
+def test_market_value_weights_normalise_over_the_equity_rows() -> None:
+    """The reconciliation's weight basis is Market Value, not Weight (%).
+
+    Not a preference: the published ``Weight (%)`` column is rounded to two
+    decimal places, so a 3% holding carries three significant figures and a
+    0.10% holding carries two.  The measurement this feeds is aimed at four,
+    which is below the resolution of that column and above the resolution of
+    nothing else in the file.  ``Market Value`` is published to the cent on
+    positions in the tens of millions, so it carries nine or ten.
+    """
+    records = [holding("A", 60.0), holding("B", 40.0), cash("USD", 10.0)]
+    assert market_value_weights(records) == {"A": 0.6, "B": 0.4}
+
+
+def test_market_value_weights_sum_a_companys_share_lines() -> None:
+    """A fund can hold two lines of one issue; REM holds two of ABR.
+
+    Summed here rather than left as two constituents, for the reason guide
+    rule 3.2.1 gives: the capping rules are written about companies.
+    """
+    assert market_value_weights(
+        [holding("ABR", 30.0), holding("X", 50.0), holding("ABR", 20.0)]
+    ) == {"ABR": 0.5, "X": 0.5}
+
+
+def test_market_value_weights_reject_a_file_with_nothing_to_weigh() -> None:
+    """An empty or valueless equity block is a parse break, not a flat index."""
+    with pytest.raises(ReconciliationError, match="no equity rows"):
+        market_value_weights([cash("USD", 10.0)])
+    with pytest.raises(ReconciliationError, match="positive"):
+        market_value_weights([holding("A", 0.0)])
+
+
+# --- proxy construction -----------------------------------------------------
+
+
+def test_the_proxy_restricts_the_parent_and_renormalises() -> None:
+    """The uncapped proxy: parent weights over the capped index's names.
+
+    The parent is uncapped, so the ratio of two of its names is the ratio of
+    their float market caps; restricting to a subset and renormalising keeps
+    every one of those ratios and just changes the denominator.
+    """
+    parent = {"A": 0.5, "B": 0.3, "C": 0.2}
+    assert proxy_weights(parent, ["A", "B"]) == {
+        "A": pytest.approx(0.625),
+        "B": pytest.approx(0.375),
+    }
+
+
+def test_the_proxy_refuses_a_name_the_parent_does_not_hold() -> None:
+    """Containment is the assumption the whole construction rests on.
+
+    If the capped index holds a company the parent does not, the parent is not
+    a superset and the restricted vector is not that company's uncapped
+    weight.  Dropping the name would leave a proxy that looks fine and is
+    wrong, so it is refused instead.
+    """
+    with pytest.raises(ReconciliationError, match="ZZZ"):
+        proxy_weights({"A": 1.0}, ["A", "ZZZ"])
+
+
+def test_the_proxy_preserves_the_parents_internal_ratios() -> None:
+    """Restated as the property, because it is what makes the proxy usable."""
+    parent = {"A": 0.4, "B": 0.3, "C": 0.2, "D": 0.1}
+    proxy = proxy_weights(parent, ["A", "C", "D"])
+    assert proxy["A"] / proxy["C"] == pytest.approx(parent["A"] / parent["C"])
+
+
+# --- implied ratios and the anchor ------------------------------------------
+
+
+def test_implied_ratios_divide_published_by_proxy() -> None:
+    """``R_i = published_i / proxy_i``, which is ``c_i`` times a constant.
+
+    Both vectors are renormalised, so the common denominator survives as one
+    factor shared by every name: ``R_i = c_i x (sum m / sum c m)``.  That
+    constant is what the anchor removes.
+    """
+    ratios = implied_ratios({"A": 0.6, "B": 0.4}, {"A": 0.5, "B": 0.5})
+    assert ratios == {"A": pytest.approx(1.2), "B": pytest.approx(0.8)}
+
+
+def test_implied_ratios_require_the_same_names_on_both_sides() -> None:
+    """A missing name means the two vectors describe different indices."""
+    with pytest.raises(ReconciliationError, match="B"):
+        implied_ratios({"A": 0.6, "B": 0.4}, {"A": 1.0})
+
+
+def test_the_anchor_is_the_median_ratio_over_the_uncapped_names() -> None:
+    """The uncapped names all carry ``c = 1``, so they share one ratio.
+
+    Estimated by the median rather than by a mean.  The model says the free
+    ratios are one number; what the published files add to it is per-name
+    replication discretion, which is bounded for a large position and is not
+    for a 0.03% one.  A median is a location estimator for a spike with a
+    tail; a mean is pulled by the tail by construction, which is why the
+    reconciliation reports both and says how far apart they land.
+    """
+    ratios = {"A": 1.03, "B": 1.031, "C": 1.032, "D": 0.5, "E": 0.80}
+    assert anchor_ratio(ratios, ["A", "B", "C", "D"]) == pytest.approx(1.0305)
+
+
+def test_the_mass_weighted_anchor_is_the_free_blocks_own_lift() -> None:
+    """The other estimator: ``sum published / sum proxy`` over the free names.
+
+    Exact when the model holds with no noise at all -- every free name
+    satisfies ``published = K x proxy``, so the sums satisfy it too -- and so
+    the natural thing to quote beside the median.  It is reported because it
+    is the one that moves when a small name misbehaves, and the gap between
+    the two is the reconciliation's own sensitivity estimate.
+    """
+    published = {"A": 0.4, "B": 0.2, "C": 0.4}
+    proxy = {"A": 0.38, "B": 0.19, "C": 0.43}
+    assert mass_weighted_anchor(published, proxy, ["A", "B"]) == pytest.approx(
+        0.6 / 0.57
+    )
+
+
+def test_the_anchor_needs_at_least_one_uncapped_name() -> None:
+    """With every name capped there is no ``c = 1`` to anchor on."""
+    with pytest.raises(ReconciliationError, match="no uncapped"):
+        anchor_ratio({"A": 1.0}, [])
+
+
+# --- significant-figure agreement -------------------------------------------
+
+
+def test_significant_figures_count_the_leading_digits_that_match() -> None:
+    """``floor(-log10(relative difference))``, floored at zero.
+
+    Conservative at the boundary on purpose: two numbers differing by
+    1.0999e-4 are reported as agreeing to three figures, not four.  A
+    measurement that rounds its own precision up is not a measurement.
+    """
+    assert significant_figures_agreed(1.0, 1.0) == RATIO_CEILING_FIGURES
+    assert significant_figures_agreed(1.0, 1.00001) == 5
+    assert significant_figures_agreed(1.0, 1.0001) == 4
+    assert significant_figures_agreed(1.0, 1.00011) == 3
+    assert significant_figures_agreed(1.031082, 1.031081) == 6
+    assert significant_figures_agreed(1.0, 1.5) == 0
+    assert significant_figures_agreed(1.0, 100.0) == 0
+
+
+def test_significant_figures_are_symmetric() -> None:
+    """The relative difference is taken against the larger of the two.
+
+    So the answer does not depend on which vector is called the measurement
+    and which the reference -- there is no privileged side here, since both
+    are computed from published files.
+    """
+    for first, second in ((1.0, 1.0001), (0.8, 0.79), (1.05, 1.0501)):
+        assert significant_figures_agreed(first, second) == significant_figures_agreed(
+            second, first
+        )
+
+
+def test_significant_figures_reject_a_non_positive_ratio() -> None:
+    """Every quantity compared here is a weight ratio, which is positive.
+
+    A zero or negative one means the construction broke upstream, and
+    reporting "0 significant figures" would bury that as a bad measurement
+    rather than a broken one.
+    """
+    with pytest.raises(ReconciliationError, match="positive"):
+        significant_figures_agreed(1.0, 0.0)
+    with pytest.raises(ReconciliationError, match="positive"):
+        significant_figures_agreed(-1.0, 1.0)
+
+
+# --- drift quantification ---------------------------------------------------
+
+
+def test_the_relative_return_that_moves_a_weight_from_one_level_to_another() -> None:
+    """How far a company had to outrun the index to explain a breach.
+
+    A company at weight ``w`` whose price outruns the rest of the index by
+    ``g`` finishes at ``w g / (w g + 1 - w)``; inverting gives
+    ``g = w'(1-w) / (w(1-w'))``.  A capping cap of 22.5% observed at 22.92%
+    needs 2.42%, not the 1.87% the raw ratio of the two weights suggests --
+    the difference is the renormalisation, and it is the whole reason this is
+    a helper rather than a division.
+    """
+    assert relative_return_for_weight(0.225, 0.2292) == pytest.approx(
+        1.024218, rel=1e-6
+    )
+    assert relative_return_for_weight(0.30, 0.30) == 1.0
+
+
+def test_the_relative_return_inverts_an_actual_price_move() -> None:
+    """The round trip, on a vector where the answer is known by construction.
+
+    B's price is moved 8% against a flat rest-of-index and the vector is
+    renormalised; the helper is handed only the before and after weights and
+    has to recover the 8%.
+    """
+    before = {"A": 0.5, "B": 0.3, "C": 0.2}
+    moved = {"A": 0.5, "B": 0.3 * 1.08, "C": 0.2}
+    total = sum(moved.values())
+    after = {name: value / total for name, value in moved.items()}
+
+    assert relative_return_for_weight(before["B"], after["B"]) == pytest.approx(1.08)
+
+
+def test_the_relative_return_rejects_a_weight_outside_zero_to_one() -> None:
+    """A whole-index or empty holding has no rest-of-index to outrun."""
+    with pytest.raises(ReconciliationError, match="strictly between"):
+        relative_return_for_weight(1.0, 0.5)
+    with pytest.raises(ReconciliationError, match="strictly between"):
+        relative_return_for_weight(0.5, 0.0)
+
+
+# --- the review calendar ----------------------------------------------------
+
+
+def test_the_capping_snapshot_is_the_first_friday_of_the_review_month() -> None:
+    """Appendix C: "Prices from the close of business on the first Friday in
+    March, June, September and December will be used."
+    """
+    assert first_friday(2025, 12) == date(2025, 12, 5)
+    assert first_friday(2026, 3) == date(2026, 3, 6)
+    assert first_friday(2026, 6) == date(2026, 6, 5)
+    # A month opening on a Friday: the first Friday is the 1st.
+    assert first_friday(2026, 5) == date(2026, 5, 1)
+
+
+def test_the_factors_take_effect_after_the_third_friday() -> None:
+    """Appendix C: "The capping factors will be effective after the COB on the
+    third Friday in March, June, September and December."
+    """
+    assert third_friday(2025, 12) == date(2025, 12, 19)
+    assert third_friday(2026, 3) == date(2026, 3, 20)
+    assert third_friday(2026, 6) == date(2026, 6, 19)
+    assert third_friday(2026, 5) == date(2026, 5, 15)
+
+
+def test_weekday_sessions_count_the_days_the_prices_could_move() -> None:
+    """Sessions after ``start`` up to and including ``end``.
+
+    Weekdays only, and exchange holidays are *not* netted out -- the helper
+    has no calendar and does not pretend to.  The count is therefore an upper
+    bound on the sessions in the window, which is the conservative direction:
+    it makes the per-session drift the reconciliation quotes a lower bound.
+    """
+    assert weekday_sessions_between(date(2025, 12, 5), date(2025, 12, 22)) == 11
+    assert weekday_sessions_between(date(2026, 3, 6), date(2026, 3, 23)) == 11
+    assert weekday_sessions_between(date(2025, 12, 5), date(2025, 12, 5)) == 0
+    assert weekday_sessions_between(date(2025, 12, 5), date(2025, 12, 8)) == 1
+
+
+def test_weekday_sessions_reject_a_backwards_window() -> None:
+    with pytest.raises(ReconciliationError, match="before"):
+        weekday_sessions_between(date(2026, 1, 5), date(2026, 1, 1))
+
+
+# --- hypothesis-testing helpers ---------------------------------------------
+
+
+def test_duplicate_tickers_reports_the_companies_with_more_than_one_line() -> None:
+    """The share-line hypothesis, made checkable.
+
+    A company held on two lines is one company to the capping rules and two
+    rows in the file, and leaving them apart would put a distorted weight on
+    both.  This is how the reconciliation rules that in or out per file.
+    """
+    records = [holding("A", 1.0), holding("B", 1.0), holding("A", 1.0)]
+    assert duplicate_tickers(records) == {"A": 2}
+    assert duplicate_tickers([holding("A", 1.0)]) == {}
+
+
+def test_price_disagreements_finds_names_the_two_files_price_differently() -> None:
+    """The drift hypothesis, made checkable.
+
+    Two same-date holdings files that carry the same price for a company mean
+    the implied ratio contains no price at all: each side is
+    ``quantity x price`` over its own total, so the price cancels name by
+    name.  Where that holds, price drift between the capping snapshot and the
+    holdings date cannot move the ratio, and is excluded as an explanation
+    for anything the ratio shows.
+    """
+    left = [holding("A", 100.0, price=10.0), holding("B", 50.0, price=25.0)]
+    same = [holding("A", 200.0, price=10.0), holding("B", 80.0, price=25.0)]
+    other = [holding("A", 200.0, price=10.0), holding("B", 80.0, price=25.5)]
+
+    assert price_disagreements(left, same) == []
+    assert price_disagreements(left, other) == ["B"]
+
+
+def test_price_disagreements_ignores_names_only_one_side_holds() -> None:
+    """Only the overlap can disagree; the rest is a containment question."""
+    left = [holding("A", 100.0, price=10.0)]
+    right = [holding("A", 100.0, price=10.0), holding("Z", 10.0, price=3.0)]
+    assert price_disagreements(left, right) == []
+
+
+def test_proportionality_residual_is_zero_for_proportional_vectors() -> None:
+    """The renormalisation-basis hypothesis, made checkable.
+
+    Changing which names the proxy is renormalised over multiplies every
+    implied ratio by one common constant, so it cannot move one name relative
+    to the others.  This measures exactly that: the largest relative
+    departure from a common multiple, which is 0 when the two vectors are
+    proportional however the constant was chosen.
+    """
+    first = {"A": 1.0, "B": 2.0, "C": 4.0}
+    assert proportionality_residual(first, {"A": 3.0, "B": 6.0, "C": 12.0}) == 0.0
+
+    skewed = {"A": 3.0, "B": 6.0, "C": 12.6}
+    assert proportionality_residual(first, skewed) == pytest.approx(0.05)
+
+
+def test_proportionality_residual_requires_matching_positive_vectors() -> None:
+    with pytest.raises(ReconciliationError, match="B"):
+        proportionality_residual({"A": 1.0, "B": 1.0}, {"A": 1.0})
+    with pytest.raises(ReconciliationError, match="positive"):
+        proportionality_residual({"A": 1.0}, {"A": 0.0})
+
+
+# --- constraint reporting ---------------------------------------------------
+
+
+def test_individual_breaches_report_the_excess_and_what_would_explain_it() -> None:
+    """Appendix C: "no greater than 22.5% cap in any stock".
+
+    A published holdings file is not the vector the capping saw -- it is that
+    vector plus a fortnight of price movement -- so a breach is a measurement
+    of drift, not of a broken rule.  Each breach therefore carries both the
+    shortfall in weight and the relative outperformance that accounts for it.
+    """
+    weights = {"A": 0.2292, "B": 0.30} | tail(0.4708, 14)
+    breaches = individual_breaches(weights, 0.225)
+
+    assert [breach.name for breach in breaches] == ["B", "A"]
+    assert breaches[1].excess == pytest.approx(0.0042)
+    assert breaches[1].relative_return == pytest.approx(1.024218, rel=1e-6)
+
+
+def test_individual_breaches_are_empty_on_a_compliant_vector() -> None:
+    """A weight sitting exactly on the cap is compliant, per DECISIONS.md §2."""
+    weights = {"A": 0.225, "B": 0.225, "C": 0.225} | tail(0.325, 10)
+    assert individual_breaches(weights, 0.225) == []
+
+
+def test_the_aggregate_breach_measures_the_block_over_the_threshold() -> None:
+    """Appendix C: "all stocks above 5% to not exceed 45%".
+
+    The block is what breaches, so the block is what carries the relative
+    return: the number reported is how far the companies over 5% had to
+    outrun the ones under it.
+    """
+    weights = {"A": 0.2310, "B": 0.0960, "C": 0.0764, "D": 0.0581} | tail(0.5385, 14)
+    breach = aggregate_breach(weights, 0.05, 0.45)
+
+    assert breach is not None
+    assert breach.name == "A, B, C, D"
+    assert breach.weight == pytest.approx(0.4615)
+    assert breach.excess == pytest.approx(0.0115)
+    assert breach.relative_return == pytest.approx(
+        relative_return_for_weight(0.45, 0.4615)
+    )
+
+
+def test_the_aggregate_breach_is_none_when_the_block_is_within_the_limit() -> None:
+    """Exactly on the limit is compliant, which rule 4.5's own fixpoint needs."""
+    assert aggregate_breach({"A": 0.45} | tail(0.55, 14), 0.05, 0.45) is None
+
+
+# --- per-name factor rows ---------------------------------------------------
+
+
+def test_factor_rows_pair_the_recovered_factor_with_the_engine_s() -> None:
+    """One row per company: what the fund implies, and what the engine says.
+
+    The implied factor is the ratio divided by the anchor, which is the
+    capping factor with the shared constant taken out.  The engine's is
+    whatever ``cap_nareit`` returned for the same proxy vector.  The
+    significant-figure count is between those two, so a row where the engine
+    disagrees reads as a disagreement rather than as a precision claim.
+    """
+    rows = factor_rows(
+        published={"A": 0.5, "B": 0.5},
+        proxy={"A": 0.6, "B": 0.4},
+        factors={"A": 0.8, "B": 1.0},
+        anchor=1.25,
+    )
+
+    assert [row.name for row in rows] == ["A", "B"]
+    assert rows[0].ratio == pytest.approx(0.5 / 0.6)
+    assert rows[0].implied == pytest.approx(0.5 / 0.6 / 1.25)
+    assert rows[0].engine == 0.8
+    assert rows[0].figures == significant_figures_agreed(0.5 / 0.6 / 1.25, 0.8)
+    assert rows[1].implied == pytest.approx(1.0)
+
+
+def test_factor_rows_are_ordered_by_proxy_weight() -> None:
+    """Heaviest first, which is the order the capping stages rank in.
+
+    So the table reads down from the companies the appendix actually acts on
+    into the tail it leaves alone, and the capped block is the top of it.
+    """
+    rows = factor_rows(
+        published={"S": 0.1, "L": 0.9},
+        proxy={"S": 0.2, "L": 0.8},
+        factors={"S": 1.0, "L": 1.0},
+        anchor=1.0,
+    )
+    assert [row.name for row in rows] == ["L", "S"]
+
+
+def test_significant_figures_ceiling_is_below_float_resolution() -> None:
+    """The cap on the reported figure count is not a magic number.
+
+    A double carries about 15.95 decimal digits, so two distinct doubles can
+    differ by less than 1e-15 relative and the logarithm would report more
+    figures than the type holds.  The ceiling is the last count that is
+    meaningful for the arithmetic underneath it.
+    """
+    assert RATIO_CEILING_FIGURES <= math.floor(-math.log10(2**-52))

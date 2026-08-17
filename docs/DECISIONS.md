@@ -1190,3 +1190,139 @@ DECISIONS.md sections 12, 18 and 26.
 `tests/test_nareit_properties.py::test_a_result_that_meets_the_objective_is_an_exact_fixpoint`
 — asserts bit-for-bit equality and `c = 1`, gated on the objective. Asserting
 it unconditionally is the mistake section 12 had to withdraw for rule 4.5.
+
+## 32. The reconciliation's proxy basis, weight column and anchor
+
+**Ambiguity:** nothing published governs any of this — reconciling an engine
+against a fund's holdings file is our construction, not FTSE's. Three choices
+inside it move the numbers, so each is recorded with a reason that does not
+depend on the result it produced.
+
+**Choice 1 — the uncapped proxy is the parent fund restricted to the capped
+index's names and renormalised.** USRT tracks the uncapped FTSE Nareit Equity
+REITs Index over a superset of REZ's companies.
+
+*Reason:* restriction changes the denominator and nothing else, so every ratio
+between two of the parent's companies survives it. Since the capped index's
+published weight is `c_i m_i / Σ c_j m_j` and the restricted proxy is
+`m_i / Σ_J m_k` over the same name set J, their ratio is `c_i` times one
+constant shared by every name. Any other basis differs by a constant and
+therefore cannot move one company relative to another — which the tool now
+*measures* rather than asserts: `proportionality_residual` between the
+restricted-basis and whole-parent-basis ratio vectors comes out at
+double-precision rounding on all three dates.
+
+*Verified, not assumed:* containment is checked per date. `proxy_weights`
+raises if the capped index holds a company the parent does not, because
+dropping such a name would leave a proxy that looks right and is not. REZ is
+wholly inside USRT on all three dates; REM shares no company with it at all,
+which is why REM gets constraint checks and no factor recovery.
+
+**Choice 2 — weights are built from `Market Value`, not from `Weight (%)`.**
+
+*Reason:* the published `Weight (%)` column is rounded to two decimal places.
+A 3% holding therefore carries three significant figures and a 0.10% holding
+carries two. The measurement is aimed at four. `Market Value` is published to
+the cent on positions in the tens of millions, so it carries nine or ten. The
+argument is about the resolution of the instrument and is settled before any
+result is computed: no measurement aimed at four figures can be made with a
+column that holds three. This is why the reconciliation does not call
+`holdings.weights_from_holdings`, and why `market_value_weights` lives in the
+tool rather than widening the package's public surface.
+
+**Choice 3 — the anchor is the median of the uncapped companies' ratios, with
+the mass-weighted ratio reported beside it.**
+
+*Reason:* the model says the uncapped ratios are a single number; what the
+published files add is per-company replication discretion whose size grows as
+the position shrinks. A median is a location estimator for a spike with a
+tail. A mean — weighted or not — is pulled by the tail by construction, and
+measurably is: the two anchors differ by 3.1e-4 relative on 2025-12-22, which
+is a whole significant figure. Rather than pick one and bury the difference,
+the document reports both and prints the gap, so a reader can see exactly how
+much of the headline depends on the estimator.
+
+*What stops this being circular:* the *set* of uncapped companies is taken
+from the engine, not from the data. `cap_nareit` is run on the proxy vector
+and the companies it leaves at `c = 1` are the ones the anchor is estimated
+over. An engine that mistook a capped company for a free one would widen the
+measured spread, not absorb it.
+
+**Citation:** iShares holdings exports for REZ, REM and USRT; ground rules
+v3.7 Appendix C; DECISIONS.md section 30 for why the uncapped companies share
+one ratio at all.
+
+**Pinning tests:** `tests/test_reconcile_lib.py` covers each helper offline on
+synthetic fixtures —
+`test_market_value_weights_normalise_over_the_equity_rows`,
+`test_the_proxy_refuses_a_name_the_parent_does_not_hold`,
+`test_the_proxy_preserves_the_parents_internal_ratios`,
+`test_the_anchor_is_the_median_ratio_over_the_uncapped_names`,
+`test_the_mass_weighted_anchor_is_the_free_blocks_own_lift`, and
+`test_proportionality_residual_is_zero_for_proportional_vectors`.
+
+## 33. How price drift is treated, and the window it is measured over
+
+**Ambiguity:** a published holdings file is not the weight vector the capping
+saw, so every comparison has to say what it does about the difference. Two
+questions: how long is the gap, and what does it corrupt?
+
+**Choice 1 — the drift window runs from the capping snapshot to the holdings
+date, which is about eleven weekday sessions, not one.**
+
+*Reason:* Appendix C states both ends. "Prices from the close of business on
+the first Friday in March, June, September and December will be used" fixes
+the snapshot; "The capping factors will be effective after the COB on the
+third Friday" fixes when they take effect. A holdings file published on the
+first business day after the effective date is therefore two weeks and a day
+past the vector the capping actually used — not one trading day, which is what
+counting from the *effective* date would give. `first_friday`, `third_friday`
+and `weekday_sessions_between` compute the window per date rather than
+assuming it. Exchange holidays are not netted out, so the session count is an
+upper bound; that is the conservative direction, since it makes any
+per-session drift quoted against it a lower bound.
+
+**Choice 2 — a constraint breach is quantified as the relative return that
+produces it, not as a raw weight difference.**
+
+*Reason:* the index renormalises, so a company at weight `w` whose price
+outruns the rest of the index by `g` finishes at `w g / (w g + 1 − w)` rather
+than at `w g`. Inverting that gives the exact outperformance that takes a
+constraint's limit to the weight actually published. It differs from the naive
+ratio of the two weights by enough to matter — 22.5% observed at 22.92% needs
+2.43%, not 1.87% — and quoting the naive number would understate every breach
+in the document.
+
+**Choice 3 — drift is excluded from the factor recovery entirely, by
+construction and by measurement.**
+
+*Reason:* this is the part that could have been hand-waved and is not. Both
+funds publish on the same date and carry an *identical price* for every
+company they share — measured, zero mismatches out of 40, 38 and 39 companies
+on the three dates. Each side of the implied ratio is therefore
+`quantity × price` over that fund's own total, and the price cancels company
+by company: the ratio is a ratio of **share counts** and contains no price at
+all. No amount of drift between the snapshot and the holdings date can move
+it.
+
+*The consequence, which cuts both ways.* The recovered factors are exact — the
+eleven-session gap does not degrade them. But the engine cannot be asked to
+*reproduce* them, because its stage decisions (which companies enter the top
+capping group, what the proportional scale is) depend on the vector it is
+given, and that vector is eleven sessions away from the one FTSE used. What
+the engine can be checked on, and is, is **which companies it caps**: on all
+three dates its capped set is exactly the set of companies whose implied
+factor differs from the uncapped block's. The document says so in those terms
+rather than presenting the factor-value gaps as engine error.
+
+**Citation:** ground rules v3.7 Appendix C, "Application of capping at the
+quarterly reviews"; the price columns of the REZ, REM and USRT exports.
+
+**Pinning tests:**
+`tests/test_reconcile_lib.py::test_the_capping_snapshot_is_the_first_friday_of_the_review_month`
+and `::test_the_factors_take_effect_after_the_third_friday` pin the calendar;
+`::test_weekday_sessions_count_the_days_the_prices_could_move` pins the
+window; `::test_the_relative_return_inverts_an_actual_price_move` pins the
+drift arithmetic by round-tripping a known 8% move through a renormalised
+vector; `::test_price_disagreements_finds_names_the_two_files_price_differently`
+pins the exclusion test itself.
