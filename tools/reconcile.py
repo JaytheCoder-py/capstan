@@ -79,6 +79,7 @@ from reconcile_lib import (
     weekday_sessions_between,
 )
 
+from capstan._text import summarise_names
 from capstan.holdings import Holding, load_holdings
 from capstan.nareit import (
     GROUP_AGGREGATE_CAP,
@@ -363,7 +364,7 @@ def validate_factor_values(
     means -- the roster the review produced, not the one it replaced.  Names
     the first-Friday parent cannot price are excluded and published by name
     with the weight they carry, rather than dropped quietly (DECISIONS.md
-    section 34).
+    §34).
 
     The comparison is anchor-free.  ``predicted_weights`` runs the factor
     definition forwards onto the effective-date uncapped vector and compares
@@ -482,8 +483,8 @@ def compare_within_review(
     Both dates sit between the review that set the factors and the one that
     replaces them, so the capped fund is carrying the same factors on each.
     Each date gives implied ratios only up to scale, so both are put on one
-    scale by their own median before being compared (DECISIONS.md section 32
-    for why the median).
+    scale by their own median before being compared (DECISIONS.md §32 for why
+    the median).
     """
     recovered: dict[str, dict[str, float]] = {}
     for stamp in (first, second):
@@ -702,22 +703,22 @@ def render(
             f"| {entry.holdings_date.isoformat()} | {entry.snapshot.isoformat()} "
             f"| {entry.effective.isoformat()} | {entry.sessions} |"
         )
-    body += ["", DRIFT_NOTE, ""]
+    body += ["", note_drift(reconciliations), ""]
 
-    body += ["## 1. Constraint satisfaction", ""]
+    body += [f"## {SECTIONS['constraints']}. Constraint satisfaction", ""]
     for entry in reconciliations:
         body += [f"### {entry.holdings_date.isoformat()}", ""]
         body += render_constraints(entry)
         body.append("")
-    body += [CONSTRAINT_NOTE, ""]
+    body += [note_constraints(), ""]
 
-    body += ["## 2. Factor recovery", ""]
+    body += [f"## {SECTIONS['recovery']}. Factor recovery", ""]
     body += render_uncapped_summary(reconciliations)
-    body += ["", RECOVERY_NOTE, ""]
+    body += ["", note_recovery(reconciliations), ""]
 
     body += ["### Does the capped set stand apart from the uncapped block?", ""]
     body += render_separation(reconciliations)
-    body += ["", SEPARATION_NOTE, ""]
+    body += ["", note_separation(reconciliations), ""]
 
     for entry in reconciliations:
         body += [f"### {entry.holdings_date.isoformat()}", ""]
@@ -732,16 +733,16 @@ def render(
         body += render_factors(entry.recovery)
         body += ["", *describe_separation(entry), ""]
 
-    body += ["## 3. Factor-value validation from first-Friday inputs", ""]
+    body += [f"## {SECTIONS['values']}. Factor-value validation from first-Friday inputs", ""]
     body += render_values(reconciliations)
 
-    body += ["## 4. How exact are the recovered factors?", ""]
+    body += [f"## {SECTIONS['exactness']}. How exact are the recovered factors?", ""]
     body += render_intra_review(comparisons)
 
-    body += ["## 5. The WELL anomaly", ""]
+    body += [f"## {SECTIONS['well']}. The WELL anomaly", ""]
     body += render_well(reconciliations)
 
-    body += ["", "## 6. Limitations", "", LIMITATIONS]
+    body += ["", f"## {SECTIONS['limitations']}. Limitations", "", note_limitations(comparisons)]
     return "\n".join(body).rstrip() + "\n"
 
 
@@ -816,7 +817,7 @@ def render_values(reconciliations: Sequence[DateReconciliation]) -> list[str]:
             f"{len(figures)} | "
             f"{sum(1 for f in figures if f >= 3)} of {len(figures)} |"
         )
-    lines += ["", VALUE_NOTE, ""]
+    lines += ["", note_values(reconciliations), ""]
 
     for entry in reconciliations:
         check = entry.values
@@ -918,7 +919,7 @@ def render_values(reconciliations: Sequence[DateReconciliation]) -> list[str]:
                         for row in lifted
                     )
                     if lifted
-                    else "None."
+                    else "None"
                 )
                 + "."
             ),
@@ -945,19 +946,37 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
     lines = [
         (
             "| review | observed | and | common names | median sig. figs | "
-            "worst company | its drift |"
+            "worst sig. figs | companies at that worst | largest drift among "
+            "them |"
         ),
-        "| --- | --- | --- | --- | --- | --- | --- |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for entry in comparisons:
-        worst = min(entry.names, key=lambda name: entry.figures[name])
+        floor = min(entry.figures.values())
+        tied = [name for name in entry.names if entry.figures[name] == floor]
+        # The worst agreement is usually a tie -- significant figures are
+        # integers -- so the whole tied set is printed, ordered by how far the
+        # company actually moved.  Naming one member would imply a uniqueness
+        # the measurement does not have.
+        tied.sort(key=lambda name: -abs(entry.drift[name]))
         lines.append(
             f"| {entry.review} | {entry.first} | {entry.second} | "
             f"{len(entry.names)} | "
-            f"{statistics.median(entry.figures.values()):.0f} | {worst} | "
-            f"{entry.drift[worst] * 100:+.2f}% |"
+            f"{statistics.median(entry.figures.values()):.0f} | {floor} | "
+            f"{summarise_names(tied)} | "
+            f"{entry.drift[tied[0]] * 100:+.2f}% |"
         )
-    lines += ["", "Per-company, for the companies the capping touched:", ""]
+    worst_shown = 6
+    lines += [
+        "",
+        (
+            f"The {worst_shown} companies whose recovered factor agrees least "
+            "well between the two dates, per review — selected on the "
+            "agreement itself, not on whether the capping touched them, so a "
+            "badly recovered uncapped company cannot hide from this table:"
+        ),
+        "",
+    ]
     lines += [
         (
             "| review | company | sig. figs | factor drift | "
@@ -967,7 +986,7 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
     ]
     for entry in comparisons:
         ranked = sorted(entry.names, key=lambda name: entry.figures[name])
-        for name in ranked[:6]:
+        for name in ranked[:worst_shown]:
             capped_drift = entry.share_drift[CAPPED_FUNDS[0]].get(name)
             parent_drift = entry.share_drift[PARENT_FUND].get(name)
             lines.append(
@@ -986,7 +1005,7 @@ def render_intra_review(comparisons: Sequence[IntraReview]) -> list[str]:
                 )
                 + " |"
             )
-    lines += ["", INTRA_NOTE, ""]
+    lines += ["", note_intra(comparisons), ""]
     return lines
 
 
@@ -1083,15 +1102,29 @@ def render_well(reconciliations: Sequence[DateReconciliation]) -> list[str]:
             f"{dropped['capped'] * 10_000:.4f} bp; {PARENT_FUND} "
             f"{dropped['parent'] * 10_000:.4f} bp |"
         )
-    lines += ["", WELL_NOTE]
+    lines += ["", note_well()]
     return lines
 
+
+#: The document's section numbers, in one place.  Cross-references interpolate
+#: from here, so moving a section cannot leave a stale pointer behind — which
+#: it did when the WELL section moved from 4 to 5.
+SECTIONS: Final[dict[str, int]] = {
+    "constraints": 1,
+    "recovery": 2,
+    "values": 3,
+    "exactness": 4,
+    "well": 5,
+    "limitations": 6,
+}
 
 DOCUMENT_HEADER: Final = """# Reconciliation against published index funds
 
 Generated by `tools/reconcile.py` from the holdings fixtures under
-`data/fixtures/`. Every number below is computed; none is typed by hand. The
-tool is offline — it reads files and does not fetch.
+`data/fixtures/`. Every number below is computed; none is typed by hand — an
+enforced property, not an intention: `tests/test_reconcile_narrative.py`
+fails if a measured numeral is typed into any narrative string in the tool.
+The tool is offline — it reads files and does not fetch.
 
 **What is being reconciled.** `capstan`'s `cap_nareit` implements Appendix C
 of the FTSE Nareit US Real Estate Capped Index Series ground rules, v3.7. The
@@ -1103,9 +1136,10 @@ Nareit Equity REITs Index over a superset of REZ's companies, so it serves as
 REZ's uncapped proxy.
 
 **The weight basis is `Market Value`, not `Weight (%)`.** The published weight
-column is rounded to two decimal places, which gives a 3% holding three
-significant figures — below the resolution this measurement is aimed at.
-Market values are published to the cent on positions in the tens of millions.
+column is rounded to two decimal places, so a holding of a few percent carries
+only three significant figures — below the resolution this measurement is
+aimed at. Market values are published to the cent on positions in the tens of
+millions.
 
 **The construction.** A capped index publishes `w_i = c_i m_i / Σ c_j m_j`; an
 uncapped parent publishes `p_i = m_i / Σ m_k`. Restricting the parent to the
@@ -1115,19 +1149,32 @@ constant shared by every company. Companies the capping left alone carry
 `c = 1` (DECISIONS.md §30), so their common `R` *is* that constant, and
 dividing it out recovers `c`."""
 
-DRIFT_NOTE: Final = """Appendix C: *"Prices from the close of business on the
-first Friday in March, June, September and December will be used. The capping
+
+def note_drift(reconciliations: Sequence[DateReconciliation]) -> str:
+    """The review calendar's consequence, with the window computed."""
+    sessions = sorted({entry.sessions for entry in reconciliations})
+    span = (
+        f"{sessions[0]}"
+        if len(sessions) == 1
+        else f"{sessions[0]} to {sessions[-1]}"
+    )
+    return f"""Appendix C: *"Prices from the close of business on the first
+Friday in March, June, September and December will be used. The capping
 factors will be effective after the COB on the third Friday."* The earliest
-published holdings that reflect a review's factors are therefore about eleven
+published holdings that reflect a review's factors are therefore {span}
 weekday sessions past the vector the capping actually saw — not one, which is
 what the constraint checks below have to be read against. Exchange holidays
 are not netted out, so the session counts are upper bounds and any per-session
 drift quoted against them is a lower bound."""
 
-CONSTRAINT_NOTE: Final = """Every row carries an observed weight, breach or
-not. The compliant rows are the ones that carry the evidence: how *close* a
-published index sits to a limit it respects is what confirms the limit really
-is 22.5% and 45%, and a table printing only "within" cannot show it.
+
+def note_constraints() -> str:
+    """Why compliant rows carry numbers too."""
+    return f"""Every row carries an observed weight, breach or not. The
+compliant rows are the ones that carry the evidence: how *close* a published
+index sits to a limit it respects is what confirms the limit really is
+{percent(INDIVIDUAL_CAP, 1)} and {percent(GROUP_AGGREGATE_CAP, 0)}, and a
+table printing only "within" cannot show it.
 
 The `relative move from the limit` column is not a fudge factor: a company at
 weight `w` whose price outruns the rest of the index by `g` finishes at
@@ -1139,11 +1186,34 @@ they are what a fortnight of relative price movement does to an index whose
 weights Appendix C explicitly *"allow[s] to float intra-review until the next
 quarterly review."*"""
 
-RECOVERY_NOTE: Final = """**What this table measures.** The uncapped companies
-should all carry the same implied ratio. The `min`/`median sig. figs` columns
-count how many leading digits each one shares with the anchor estimated from
-the others; `misplaced weight` is the total index weight the proxy puts in the
-wrong place across the whole uncapped block, in basis points.
+
+def note_recovery(reconciliations: Sequence[DateReconciliation]) -> str:
+    """The recovery result, with the surviving claim computed from both anchors."""
+    reached: dict[str, list[str]] = {}
+    floor = None
+    for entry in reconciliations:
+        for view in entry.recovery.views:
+            minimum = view.stratum_minimum()
+            floor = minimum if floor is None else min(floor, minimum)
+            if minimum >= TARGET_FIGURES:
+                reached.setdefault(view.label, []).append(
+                    entry.holdings_date.isoformat()
+                )
+    labels = [view.label for view in reconciliations[0].recovery.views]
+    per_anchor = "; ".join(
+        f"the {label} anchor reaches it on "
+        + (
+            ", ".join(reached[label])
+            if reached.get(label)
+            else "none of them"
+        )
+        for label in labels
+    )
+    return f"""**What this table measures.** The uncapped companies should all
+carry the same implied ratio. The `min`/`median sig. figs` columns count how
+many leading digits each one shares with the anchor estimated from the others;
+`misplaced weight` is the total index weight the proxy puts in the wrong place
+across the whole uncapped block, in basis points.
 
 The uncapped set is taken from **the engine**, not from the data: `cap_nareit`
 is run on the proxy vector, and the companies it left at `c = 1` are the ones
@@ -1160,50 +1230,96 @@ preferred, and that reason is about the shape of the residual distribution
 rather than about the result it produces — but the alternative is published
 beside it either way.
 
-**The 4-significant-figure target was a goal, and the data does not give it
-uniformly. It is also anchor-dependent, and the honest statement is the weaker
-one.** On the ≥1% stratum the median anchor reaches 4 significant figures on
-two of the three dates (2026-03-23 and 2026-06-22) and 3 on 2025-12-22; the
-mass-weighted anchor reaches 4 on **one** of the three (2026-03-23) and 3 on
-the other two. The whole-block counts move the same way. A claim that survives
-both anchors is therefore: **the uncapped block's common capping factor is
-recovered to at least 3 significant figures on every date, and to 4 on the
-larger positions on at least one date and as many as two depending on the
-estimator.** That is what the numbers support; anything stronger is picking an
-estimator to fit a target.
+**The {TARGET_FIGURES}-significant-figure target was a goal, and the data does
+not give it uniformly. It is also anchor-dependent, and the honest statement is
+the weaker one.** On the ≥{percent(SIZE_STRATUM, 0)} stratum, {per_anchor}.
+A claim that survives both anchors is therefore: **the uncapped block's common
+capping factor is recovered to at least {floor} significant figures on every
+date under either anchor**, and to {TARGET_FIGURES} only on the dates and
+anchors named above. That is what the numbers support; anything stronger is
+picking an estimator to fit a target.
 
-The tail below 1% is looser still on all three dates, and the misplaced-weight
-column is why that matters less than it looks: the companies that disagree are
-the smallest positions in the fund, and a fund's replication discretion on a
-fraction-of-a-percent holding is not a statement about a capping rule."""
+The tail below {percent(SIZE_STRATUM, 0)} is looser still on all three dates,
+and the misplaced-weight column is why that matters less than it looks: the
+companies that disagree are the smallest positions in the fund, and a fund's
+replication discretion on a fraction-of-a-percent holding is not a statement
+about a capping rule."""
 
-SEPARATION_NOTE: Final = """**Why this table exists.** The engine cannot be
-checked on its factor *values* — those come from a vector eleven sessions
-earlier that no published file contains — so the check it can be given is
-whether it capped the right companies. That claim is only as strong as the gap
-between the least-deviating company it capped and the most-deviating one it
-left alone. Where the two overlap, no deviation threshold reproduces the
-engine's split and the date does not support the claim.
 
-**It does not hold on every date.** 2026-03-23 and 2026-06-22 separate cleanly
-under both anchors. **2025-12-22 does not, under either**: BRT is left uncapped
-while deviating further from the block than WELL, which is capped. BRT is one of the smallest positions in the fund — its size is in the
-per-company table below — and its deviation is fund replication discretion
-rather than capping — but that is an explanation for the overlap, not a separation,
-and the table reports the measurement rather than the explanation."""
+def note_separation(reconciliations: Sequence[DateReconciliation]) -> str:
+    """Whether the capped set is recoverable, per date, computed."""
+    clean: list[str] = []
+    overlapping: list[str] = []
+    detail = ""
+    for entry in reconciliations:
+        stamp = entry.holdings_date.isoformat()
+        if all(view.separation.separated for view in entry.recovery.views):
+            clean.append(stamp)
+        else:
+            overlapping.append(stamp)
+            gap = entry.recovery.views[0].separation
+            detail = (
+                f"{gap.largest_uncapped} is left uncapped while deviating "
+                f"further from the block ({gap.largest_uncapped_deviation * 100:.3f}%) "
+                f"than {gap.least_capped} ({gap.least_capped_deviation * 100:.3f}%), "
+                "which is capped"
+            )
+    verdict = (
+        f"**It does not hold on every date.** {', '.join(clean)} separate "
+        f"cleanly under both anchors. **{', '.join(overlapping)} do not, under "
+        f"either**: {detail}."
+        if overlapping
+        else "Every date separates cleanly under both anchors."
+    )
+    return f"""**Why this table exists.** The engine cannot be checked on its
+factor *values* from an effective-date input — those come from a vector no
+published file contains — so the check it can be given is whether it capped
+the right companies. That claim is only as strong as the gap between the
+least-deviating company it capped and the most-deviating one it left alone.
+Where the two overlap, no deviation threshold reproduces the engine's split and
+the date does not support the claim.
 
-INTRA_NOTE: Final = """**Why this is a test at all.** A capping factor is set
-once per review and does not move until the next one. Both dates in each row
-sit inside one review's life — the effective-date file and the *following*
-review's first-Friday file — so the capped fund is carrying the same factors on
-each, and the recovery must return the same numbers twice. Whatever it does not
+{verdict} The overlapping company is one of the smallest positions in the fund
+— its size is in the per-company table below — and its deviation is fund
+replication discretion rather than capping, but that is an explanation for the
+overlap, not a separation, and the table reports the measurement rather than
+the explanation.
+
+Section {SECTIONS["values"]} answers the factor-*value* question that this
+section cannot, using the first-Friday files."""
+
+
+def note_intra(comparisons: Sequence[IntraReview]) -> str:
+    """The exactness bound, computed from the comparison itself."""
+    figures = [
+        count for entry in comparisons for count in entry.figures.values()
+    ]
+    worst = [
+        (entry.review, min(entry.names, key=lambda name: entry.figures[name]))
+        for entry in comparisons
+    ]
+    largest = max(
+        (
+            (abs(drift), name, entry.review)
+            for entry in comparisons
+            for name, drift in entry.drift.items()
+        ),
+    )
+    named = "; ".join(f"{review} — {name}" for review, name in worst)
+    return f"""**Why this is a test at all.** A capping factor is set once per
+review and does not move until the next one. Both dates in each row sit inside
+one review's life — the effective-date file and the *following* review's
+first-Friday file — so the capped fund is carrying the same factors on each,
+and the recovery must return the same numbers twice. Whatever it does not
 return is measurement error, and it bounds how far any recovered factor here
 can be trusted.
 
-**The bound is 2 to 5 significant figures, not exactness.** The proportionally
-capped companies and the residual pins repeat to four and five figures, which
-is the good news: those recoveries are stable. WELL does not, and the size of
-its disagreement is far outside everything else on the same rows.
+**The bound is {min(figures)} to {max(figures)} significant figures, not
+exactness**, across {len(figures)} company-observations. The worst company
+differs by review ({named}), so this is not one company's problem: the largest
+single disagreement is {largest[1]} at {largest[0] * 100:.2f}% on the
+{largest[2].replace("set at the ", "")} review, but companies with far smaller
+positions move by comparable amounts on the same rows.
 
 **The share-drift columns localise it.** A fund's whole book scales with
 creations and redemptions, so each column is a company's share-count change
@@ -1218,106 +1334,160 @@ company on the same day, so price cancels and drift between the snapshot and
 the holdings date cannot move it. That proof stands. But price-free is not the
 same as exact, and this section is the measurement that separates them: the
 ratio is a ratio of **share counts**, and share counts move for reasons of
-their own. The limitations section has been corrected accordingly."""
+their own. Section {SECTIONS["limitations"]} states the corrected bound."""
 
-VALUE_NOTE: Final = """**What changed, and why this section can exist.**
-Section 2 could only check *which* companies were capped, because the engine
-was given the effective-date vector while the factors were computed from the
-first Friday's. With the first-Friday files downloaded, the engine can be given
-Appendix C's own input — post-review share counts at first-Friday closing
-prices, a vector neither file carries alone — and its factor *values* become
-testable.
 
-**The comparison is anchor-free.** Section 2 had to estimate the constant
-relating implied ratios to factors from the uncapped companies, and the
-estimator was worth a significant figure. Here the engine predicts absolute
-factors, so the constant follows from the prediction (`engine_anchor`) and
-nothing is fitted to the data. Equivalently — and this is how the `predicted
-weight` column is built — the factors are run forwards onto the effective-date
-uncapped vector and two normalised *weight* vectors are compared, which
-involves no factor scale at all. The two agree digit for digit by construction;
+def note_values(reconciliations: Sequence[DateReconciliation]) -> str:
+    """The factor-value section's narrative, with the PSA argument computed."""
+    gaps: list[str] = []
+    for entry in reconciliations:
+        shared = entry.values.shared
+        if shared is None:
+            continue
+        first, second = shared.best_pair
+        weights = {row.name: row.uncapped for row in entry.values.rows}
+        heavier, lighter = sorted(
+            (weights[first], weights[second]), reverse=True
+        )
+        gaps.append(
+            f"{first}/{second} agree to {shared.maximum} figures at a "
+            f"{(heavier / lighter - 1.0) * 100:.0f}% weight gap"
+        )
+    ladder = "; ".join(gaps)
+    return f"""**What changed, and why this section can exist.** Section
+{SECTIONS["recovery"]} could only check *which* companies were capped, because
+the engine was given the effective-date vector while the factors were computed
+from the first Friday's. With the first-Friday files downloaded, the engine can
+be given Appendix C's own input — post-review share counts at first-Friday
+closing prices, a vector neither file carries alone — and its factor *values*
+become testable.
+
+**The comparison is anchor-free.** Section {SECTIONS["recovery"]} had to
+estimate the constant relating implied ratios to factors from the uncapped
+companies, and the estimator was worth a significant figure. Here the engine
+predicts absolute factors, so the constant follows from the prediction
+(`engine_anchor`) and nothing is fitted to the data. Equivalently — and this is
+how the `predicted weight` column is built — the factors are run forwards onto
+the effective-date uncapped vector and two normalised *weight* vectors are
+compared, which involves no factor scale at all. The two agree digit for digit
+by construction;
 `tests/test_reconcile_lib.py::test_the_weight_and_factor_comparisons_are_the_same_measurement`
 pins it.
 
 **The headline is not the significant-figure table — it is the rebuilt index.**
 Applying the *published* factors to the capping input reconstructs the capped
 index as it stood when the factors were set: the actual vector Appendix C was
-applied to. Checked against Appendix C's own constraints, it lands on **22.5%
-for the largest company and 45% for the block above 5%**, on every review, to
-the fraction of a percentage point printed in each table below — and stage
-four's 4.5% residual cap lands with them. That is the sharpest confirmation
-in this repository that the published index really is capped by this rule, and
-it is invisible without first-Friday prices. It also settles the direction of
-the WELL question: WELL is *pinned at the individual cap*, so its uncapped
-weight at the snapshot was **above** 22.5% — see section 4.
+applied to. Checked against Appendix C's own constraints, it lands on
+{percent(INDIVIDUAL_CAP, 1)} for the largest company,
+{percent(GROUP_AGGREGATE_CAP, 0)} for the block above
+{percent(GROUP_ENTRY_THRESHOLD, 0)}, and {percent(RESIDUAL_CAP, 1)} for the
+heaviest company outside it — three constraints, on every review, to the
+fraction of a percentage point printed in each table below. That is the
+sharpest confirmation in this repository that the published index really is
+capped by this rule, and it is invisible without first-Friday prices. It also
+settles the direction of the WELL question: WELL is *pinned at the individual
+cap*, so its uncapped weight at the snapshot was **above**
+{percent(INDIVIDUAL_CAP, 1)} — see section {SECTIONS["well"]}.
 
 **The engine's predicted factor values do not reproduce the published ones,
 and the shape of the failure is the useful part.** What it does reproduce:
 
-* **The capped set**, on every review — as in section 2.
-* **The residual cap.** The companies stage four pins at 4.5% are the
-  best-agreeing capped rows in every table below — their significant-figure
-  counts are printed there. That is a genuine validation of one stage end to
-  end: a level-pinned company's factor is `4.5% × D / m_i`, so agreement to
-  several figures means the input vector, the stage that selected it, and the
-  renormalisation are all right together. The rebuilt index puts them on the
-  4.5% cap itself, which is the third constraint row in each table.
+* **The capped set**, on every review — as in section {SECTIONS["recovery"]}.
+* **The residual cap.** The companies stage four pins at
+  {percent(RESIDUAL_CAP, 1)} are the best-agreeing capped rows in every table
+  below — their significant-figure counts are printed there. A level-pinned
+  company's factor is `{percent(RESIDUAL_CAP, 1)} × D / m_i`, so agreement to
+  several figures means the input vector, the stage that selected it and the
+  renormalisation are all right together.
 * **The proportional-group signature.** Two of the capped companies carry the
   *same* published factor to several significant figures on every review —
   exactly what one proportional scaling of a group produces. The pair and the
   figure count are computed per review and printed under each table below,
   beside the *worst* pair in the same group, which is the ladder.
 
-What it does not reproduce: the published factors for the top of the book form
-a ladder, **WELL > PSA > VTR ≈ EXR**, while the engine gives all four one
-common proportional factor. Part of that is now explained — with WELL pinned at
-22.5% by stage two, footnote ** holds it out of stage three's proportional cap
-and it *should* carry its own factor, which the engine only does when its input
-puts WELL above the cap. What remains unexplained after that is **PSA**, which
-sits about 4% above VTR and EXR on two of the three reviews when the appendix
-says all three should share one scaling.
+**What it does not reproduce, and why that is now a data question rather than
+a rule question.** The published factors for the top of the book form a ladder
+— the worst and best pairs under each table below are the two ends of it —
+while the engine gives the whole group one common proportional factor. Part is
+explained already: with WELL pinned at {percent(INDIVIDUAL_CAP, 1)} by stage
+two, footnote ** holds it out of stage three's proportional cap and it *should*
+carry its own factor, which the engine only does when its input puts WELL above
+the cap. What is left is **PSA**, which sits above the pair that do share a
+factor.
+
+**Every rule-side reading of that gap is refuted by the measurements in this
+document, so no alternative reading is proposed.** Two arguments, both from the
+numbers above:
+
+1. *Non-multiplicative rules are refuted by the shared pair.* The best-agreeing
+   pair carries the same factor to several figures at a large weight gap
+   ({ladder}). Any rule that is not a common multiplication — equal-excess or
+   additive capping, excess-proportional capping, water-filling — makes a
+   company's reduction depend on its own weight, so each of them predicts that
+   two companies of visibly different size finish on *different* factors. The
+   shared pair refutes the whole family in one observation.
+2. *Iterating the proportional cap cannot split the group either.* A
+   composition of proportional scalings is itself one proportional scaling, so
+   no number of within-group passes can move PSA off a factor that VTR and EXR
+   remain jointly on. Iteration changes the common factor, never the fact that
+   it is common.
+
+What survives is not a rule variant at all. PSA's gap is **observationally
+equivalent to a defect in the parent fund's weight for PSA — the same species
+as WELL** (section {SECTIONS["well"]}), and is not identifiable from this data.
+Section {SECTIONS["exactness"]} supports it directly: across one review's life,
+where the capping factors cannot have moved, PSA's share count is flat in the
+capped fund and moves in the parent — the same signature, on the same side of
+the comparison, as WELL's.
 
 **Read the significant-figure columns with that in mind.** They are dominated
-by two input defects, not by arithmetic: the uncapped vector understates WELL
-(section 4), and WELL is a fifth of the index, so its error moves the
-renormalisation denominator and hence every other company's predicted weight.
-The columns are reported as measured and not corrected for it."""
+by input defects, not by arithmetic: the uncapped vector understates WELL
+(section {SECTIONS["well"]}), and WELL is around a fifth of the index, so its
+error moves the renormalisation denominator and hence every other company's
+predicted weight. The columns are reported as measured and not corrected for
+it."""
 
-WELL_NOTE: Final = """**Reading, and a correction.** An implied factor above
-the uncapped block means the published index holds *more* of that company,
-relative to the free names, than its uncapped weight supports. Task 7 reported
-this as unresolved and observed that no reading of Appendix C can produce it.
-**Section 3 has now explained the direction of it, and the explanation is that
-the uncapped vector was wrong, not the rule.**
+
+def note_well() -> str:
+    """The WELL section's narrative.  Rule levels only; measurements are tabled."""
+    return f"""**Reading, and a correction.** An implied factor above the
+uncapped block means the published index holds *more* of that company, relative
+to the free names, than its uncapped weight supports. Task 7 reported this as
+unresolved and observed that no reading of Appendix C can produce it. **Section
+{SECTIONS["values"]} has now explained the direction of it, and the explanation
+is that the uncapped vector was wrong, not the rule.**
 
 **What the first-Friday inputs showed.** Rebuilding the capped index from the
-published factors and Appendix C's own capping input puts WELL on **22.5%** —
-the individual cap. WELL was therefore *pinned at the cap by stage two*, which
-means its uncapped weight at the capping snapshot was **above 22.5%**. Every uncapped vector built here
-from USRT puts it below that. So the proxy understates WELL, and the "factor
-above 1" was that understatement showing through: divide a correct published
-weight by an understated uncapped weight and the ratio comes out too high.
+published factors and Appendix C's own capping input puts WELL on the
+{percent(INDIVIDUAL_CAP, 1)} individual cap — the distance is printed per
+review in the table above. WELL was therefore *pinned at the cap by stage
+two*, which means its uncapped weight at the capping snapshot was **above**
+{percent(INDIVIDUAL_CAP, 1)}. Every uncapped vector built here from the parent
+fund puts it below that. So the proxy understates WELL, and the "factor above
+one" was that understatement showing through: divide a correct published weight
+by an understated uncapped weight and the ratio comes out too high.
 
-The understatement is measurable, and the table above prints it: for WELL to
-have been capped down to 22.5%, its uncapped weight must have been at least
-22.5%, and the constructed input puts it below that on every review. **The
-shortfall is not constant** — that is the part that keeps this open.
+The understatement is measurable, and the table above prints it per review. It
+is **not constant**, which is the part that keeps this open.
 
 **What that does and does not settle.**
 
 * *Settled:* the anomaly is an artifact of the uncapped-vector construction,
   not a defect in Appendix C and not a breach by the index. The published index
   is capped exactly as the appendix says.
-* *Settled:* it is confined to WELL. Every other company's implied factor sits
-  at or below the uncapped block on every date.
-* **Newly localised:** the movement is on the **parent fund's** side, not the
-  capped fund's. Section 4 recovers one review's factors from two dates inside
-  its life, where the factors cannot have changed, and measures each company's
-  share-count drift net of its fund's own flows. Across the 2026-03 review the
-  capped fund holds WELL flat while the parent's WELL position moves several
-  percent against its own book. Since the parent is what this reconciliation
-  uses as the uncapped vector, that is where the error enters — which also
-  explains why the shortfall is not constant across reviews.
+* *Settled:* it is confined to WELL among the large positions. Every other
+  company's implied factor sits at or below the uncapped block's own top edge
+  on every date.
+* *Newly localised:* the movement is on the **parent fund's** side, not the
+  capped fund's. Section {SECTIONS["exactness"]} recovers one review's factors
+  from two dates inside its life, where the factors cannot have changed, and
+  measures each company's share-count drift net of its fund's own flows. The
+  capped fund holds WELL flat while the parent's WELL position moves against
+  its own book. Since the parent is what this reconciliation uses as the
+  uncapped vector, that is where the error enters — and it explains why the
+  shortfall is not constant across reviews. The same signature appears on PSA,
+  which is why section {SECTIONS["values"]} treats the PSA ladder as the same
+  species of defect.
 * **Not settled:** *why* the parent's Welltower position drifts against its own
   book. That is a question about how the parent fund is managed or about a
   share-count revision the published files do not date, and nothing in the
@@ -1333,27 +1503,35 @@ all. The renormalisation basis is excluded: changing it multiplies every ratio
 by one constant, measured at the level of double-precision rounding. Share-line
 combination is excluded: neither file holds WELL on more than one line, and REZ
 is wholly contained in USRT on all three dates. The reserve list is excluded by
-rule 5.9, which maintains one only for the All Mortgage index. The 4.5% floor
-is excluded by its own wording, reaching only a company driven *below* 4.5%.
+rule 5.9, which maintains one only for the All Mortgage index. The
+{percent(RESIDUAL_CAP, 1)} floor is excluded by its own wording, reaching only
+a company driven *below* it.
 
 **Verdict: direction resolved, magnitude unresolved.** The anomaly is no longer
 a puzzle about the capping rule — it is a known defect in one company's
 uncapped weight as derived from the parent fund. WELL is not excluded from any
-table. It is structurally absent from the section-2 aggregates only because the
-engine always caps it, which the document states rather than assumes."""
+table. It is structurally absent from section {SECTIONS["recovery"]}'s
+aggregates only because the engine always caps it, which the document states
+rather than assumes."""
 
-LIMITATIONS: Final = """* **The recovered factors are price-free but *not* exact.** Both funds carry
-  the same price for the same company on the same day, so the implied ratio is
-  a ratio of **share counts** and no amount of price drift can move it — that
-  proof stands. But share counts move for reasons of their own, and section 4
-  measures how much: recovering one review's factors from two dates inside its
-  life agrees to 2–5 significant figures, not exactly. Treat a recovered
-  factor as good to about four figures for the proportionally capped names and
-  the residual pins, and to one or two for WELL.
+
+def note_limitations(comparisons: Sequence[IntraReview]) -> str:
+    """The limitations, with the exactness bound computed rather than asserted."""
+    figures = [
+        count for entry in comparisons for count in entry.figures.values()
+    ]
+    return f"""* **The recovered factors are price-free but *not* exact.** Both
+  funds carry the same price for the same company on the same day, so the
+  implied ratio is a ratio of **share counts** and no amount of price drift can
+  move it — that proof stands. But share counts move for reasons of their own,
+  and section {SECTIONS["exactness"]} measures how much: recovering one
+  review's factors from two dates inside its life agrees to between
+  {min(figures)} and {max(figures)} significant figures, not exactly. Every
+  factor quoted in this document should be read against that bound.
 * **The capping snapshot is only partly observable.** The first-Friday files
-  give its prices, and section 3 uses them; what no file gives is the parent
-  index's own constituent weights on that date free of the share-count drift
-  section 4 measures.
+  give its prices, and section {SECTIONS["values"]} uses them; what no file
+  gives is the parent index's own constituent weights on that date free of the
+  share-count drift section {SECTIONS["exactness"]} measures.
 * **The reserve list is not observable.** `cap_nareit(weights,
   reserve_list=...)` takes it as an argument and is given an empty set here.
   Exact for REZ, which has no reserve list; a real gap for REM.
@@ -1362,7 +1540,7 @@ LIMITATIONS: Final = """* **The recovered factors are price-free but *not* exact
   available in the fixture set. The overlap is measured, not assumed.
 * **These are fund holdings, not index constituents.** A fund replicates its
   index to whole shares and to its own tracking discretion, which is what the
-  smallest positions in section 2 are measuring."""
+  smallest positions in section {SECTIONS["recovery"]} are measuring."""
 
 
 def main(argv: list[str] | None = None) -> int:

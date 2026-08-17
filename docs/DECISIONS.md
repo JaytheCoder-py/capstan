@@ -1375,15 +1375,22 @@ a real choice, and it is settled in this section's favour by the appendix's own
 words — "shares in issue updates and free float adjustments" are incorporated
 into the indicative constituents the factors are computed from.
 
-**Measured 2026-08-17.** With the plain first-Friday market-value proxy,
-rebuilding from the published factors puts the largest company at 23.37% /
-24.06% / 21.24% against a 22.5% cap and the >5% block at 45.25% / 46.45% /
-43.95% against 45% — no pattern. With this construction the same rebuild lands
-on **22.5055% / 22.5001% / 22.4989%** and **44.9850% / 45.0003% / 44.9978%**
-(corrected for the exclusion of section 35), i.e. on both of Appendix C's
-limits within 0.006pp on every review, and a third limit lands with them: the
-heaviest company outside the block sits on **4.5000% / 4.5000% / 4.4998%**
-against stage four's residual cap.
+**Measured 2026-08-17, and quoted as a reference rather than as figures.**
+With the plain first-Friday market-value proxy, rebuilding from the published
+factors puts the largest company and the >5% block nowhere near Appendix C's
+limits, and the misses follow no pattern across the three reviews. With this
+construction the same rebuild lands on **all three** of the appendix's limits —
+the individual cap, the >5% aggregate, and stage four's residual cap on the
+heaviest company outside the block — on every review, to a fraction of a
+percentage point.
+
+The figures themselves are deliberately **not** restated here. They live in the
+rebuild tables of `docs/reconciliation.md` section 3, which is generated from
+the fixtures and regenerates byte-identically; an earlier draft of this entry
+restated them by hand and got two of them wrong (it quoted the individual cap's
+margin as though it applied to the aggregate, and rounded a residual-cap figure
+that the document prints differently). Read them from the document, where they
+are computed.
 
 **Rejected alternative:** capping the *previous* capped index rather than the
 uncapped one — a possible reading of "indicative constituents", since the
